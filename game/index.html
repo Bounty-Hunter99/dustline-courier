@@ -1,755 +1,351 @@
 <!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DUSTLINE COURIER — Canyon Mail Run</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DUSTLINE COURIER — 9 Sorties · Canyon Mail Run</title>
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #170b05;
-    font-family: Arial, Helvetica, sans-serif; }
-  #stage { position: fixed; inset: 0; display: grid; place-items: center;
-    background: radial-gradient(circle at 50% 38%, #40200e, #110702 72%); }
-  canvas { width: min(100vw, 177.78vh); height: min(56.25vw, 100vh);
-    display: block; box-shadow: 0 24px 90px rgba(0,0,0,.85); }
-</style>
-</head>
-<body>
-<div id="stage"><canvas id="view" width="1280" height="720"></canvas></div>
+html,body{margin:0;background:#0d0703;height:100%;overflow:hidden;font-family:Arial,Helvetica,sans-serif}
+#wrap{position:fixed;inset:0;display:grid;place-items:center;background:#0d0703}
+canvas{width:min(100vw,177.78vh);height:min(56.25vw,100vh);display:block}
+</style></head><body><div id="wrap"><canvas id="c" width="1280" height="720"></canvas></div>
 <script>
 'use strict';
-/* DUSTLINE COURIER — a canyon mail run in a yellow biplane.
-   Thread 8 rings low over Red Canyon, drop 3 mail sacks, make the
-   dust-wall call after gate 2, then land on runway 27.            */
-const view = document.getElementById('view');
-const g = view.getContext('2d');
-const W = 1280, H = 720, TAU = Math.PI * 2;
-const params = new URLSearchParams(location.search);
-const shot = params.get('shot') || 'cover';
+/* DUSTLINE COURIER v6 — banked chase art, dust wall/train/ring in scene, denser HUD.
+   Layout follows the inspected prior-edition top-10 structure:
+   thin top strip (title / big timer / score), left goals checklist +
+   big speed + round minimap, right airframe/fuel + big altitude,
+   centre heading + distant ring + event banner, full-width lit
+   gauge strip along the bottom. Plane flies AWAY from camera into
+   the canyon; the ring sits ahead of it, never around it. */
+const cv=document.getElementById('c'),x=cv.getContext('2d');
+const W=1280,H=720,TAU=Math.PI*2;
+const Q=new URLSearchParams(location.search),SHOT=Q.get('shot')||'cover';
+const bg=new Image();bg.src='assets/chase.jpg';let bgReady=false;bg.onload=()=>bgReady=true;
 
-const canyon = new Image();
-let canyonReady = false;
-canyon.onload = () => { canyonReady = true; };
-canyon.src = 'assets/canyon.jpg';
-
-/* ---------------- flight state ---------------- */
-const F = {
-  mode: 'fly', clock: 0, dist: 0,
-  speed: 118, alt: 286, vspeed: -120, heading: 318,
-  bank: -8, throttle: 0.72,
-  fuel: 78, hull: 92, score: 12450, chain: 8,
-  ring: 2, ringsTotal: 8, mail: 3, dropped: 0, elapsed: 257,
-  windKt: 14, offsetX: 0, offsetY: 0,
-  flaps: 0, gearDown: false, camera: 0, shake: 0,
-  banner: 'RING 3/8 — THREAD IT LOW', bannerT: 9,
-  decision: 1, landed: false, over: false, paused: false,
-  sortie: 3, medals: 14, credits: 2140, refits: 6
-};
-const held = {};
-addEventListener('keydown', (e) => {
-  held[e.key.toLowerCase()] = true;
-  if (e.key === ' ') { e.preventDefault(); dropMail(); }
-  if (e.key.toLowerCase() === 'f') F.flaps = (F.flaps + 1) % 3;
-  if (e.key.toLowerCase() === 'g') F.gearDown = !F.gearDown;
-  if (e.key.toLowerCase() === 'c') F.camera = (F.camera + 1) % 2;
-  if (e.key === 'Escape') F.paused = !F.paused;
-  if (e.key.toLowerCase() === 'r') restartSortie();
-  if (F.decision && (e.key === '1' || e.key === '2')) makeCall(Number(e.key));
-});
-addEventListener('keyup', (e) => { held[e.key.toLowerCase()] = false; });
-
-function restartSortie() {
-  Object.assign(F, { mode: 'fly', dist: 0, speed: 118, alt: 286, fuel: 78,
-    hull: 92, score: 0, chain: 0, ring: 0, mail: 3, dropped: 0, elapsed: 0,
-    offsetX: 0, offsetY: 0, landed: false, over: false, decision: 0,
-    banner: 'SORTIE 3 — CANYON LEG 03', bannerT: 3 });
+const S={t:0,dist:940,speed:93,alt:311,vs:-140,hdg:277,bank:-6,thr:.68,
+ fuel:31,hull:92,score:21150,chain:8,ring:2,rings:8,mail:3,dropped:1,
+ time:287,wind:14,px:0,py:0,flaps:1,gear:false,cam:0,shake:0,
+ msg:'ON RAILS! ×8',msgT:0,decision:1,mode:'fly',landed:false,over:false,paused:false,
+ dropAnim:0,gateFlash:0};
+const gates=[];for(let i=0;i<8;i++)gates.push({d:420+i*520,ox:Math.sin(i*1.7)*120,oy:Math.cos(i*2.3)*46,hit:i<2});
+const keys={};
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;
+ if(e.key===' '){e.preventDefault();dropMail()}
+ if(e.key.toLowerCase()==='f')S.flaps=(S.flaps+1)%3;
+ if(e.key.toLowerCase()==='g')S.gear=!S.gear;
+ if(e.key.toLowerCase()==='c')S.cam=(S.cam+1)%2;
+ if(e.key==='Escape')S.paused=!S.paused;
+ if(e.key.toLowerCase()==='r')reset();
+ if(S.decision&&(e.key==='1'||e.key==='2'))choose(+e.key);});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+function reset(){Object.assign(S,{dist:0,speed:93,alt:311,fuel:78,hull:92,score:0,chain:0,ring:0,
+ mail:3,dropped:0,time:0,px:0,py:0,decision:0,mode:'fly',landed:false,over:false,
+ msg:'SORTIE 3 — CANYON LEG',msgT:3});gates.forEach(g=>g.hit=false)}
+function dropMail(){if(S.mail>0&&S.mode==='fly'){S.mail--;S.dropped++;S.dropAnim=1;
+ S.score+=650;S.msg='MAIL AWAY +650 — BULLSEYE DRIFT';S.msgT=2.4}}
+function choose(n){S.decision=0;
+ if(n===1){S.fuel=Math.max(5,S.fuel-9);S.score+=900;S.msg='PUSH ON — DUST WALL BEHIND YOU';S.shake=4}
+ else{S.alt+=180;S.score+=300;S.msg='DIVERTED HIGH — SAFE, SLOWER'}S.msgT=3}
+function update(dt){
+ if(S.paused||S.over)return;S.t+=dt;S.time+=dt;S.msgT=Math.max(0,S.msgT-dt);
+ S.dropAnim=Math.max(0,S.dropAnim-dt*.7);S.gateFlash=Math.max(0,S.gateFlash-dt*1.6);
+ const roll=(keys['a']||keys['arrowleft']?-1:0)+(keys['d']||keys['arrowright']?1:0);
+ const pitch=(keys['w']||keys['arrowup']?1:0)-(keys['s']||keys['arrowdown']?1:0);
+ S.bank+=((roll*34+S.wind*.22)-S.bank)*dt*3;
+ S.px=Math.max(-260,Math.min(260,S.px+roll*dt*240));S.px*=.986;
+ S.py=Math.max(-110,Math.min(110,S.py+pitch*dt*150));S.py*=.98;
+ S.alt=Math.max(40,Math.min(1400,S.alt+pitch*dt*180+(S.thr-.55)*dt*55));
+ S.vs=pitch*420+(S.thr-.55)*170;
+ if(keys['shift'])S.thr=Math.min(1,S.thr+dt*.5);
+ if(keys['control'])S.thr=Math.max(.15,S.thr-dt*.5);
+ S.speed+=(((58+S.thr*88)-S.flaps*8)-S.speed)*dt*1.4;
+ S.dist+=S.speed*dt*2.1;S.fuel=Math.max(0,S.fuel-dt*(.5+S.thr*.75));
+ S.hdg=(277+S.bank*.4+360)%360;
+ if(S.alt<90&&S.speed>120){S.hull=Math.max(0,S.hull-dt*4);S.shake=3}
+ for(const g of gates){if(!g.hit&&S.dist>g.d){g.hit=true;S.gateFlash=1;
+   const err=Math.hypot(S.px-g.ox,S.py-g.oy);
+   if(err<95){S.ring++;S.chain++;const pts=400+S.chain*75;S.score+=pts;
+     S.msg=`GATE ${S.ring}/8 CLEAN ×${S.chain} +${pts.toLocaleString()}`}
+   else{S.chain=0;S.msg='GATE MISSED — CHAIN BROKEN'}
+   S.msgT=2.4;if(S.ring===2)S.decision=1;
+   if(S.ring>=8){S.mode='land';S.msg='FINAL — RUNWAY 27 · GEAR DOWN [G]';S.msgT=4}}}
+ if(S.mode==='land'&&S.alt<70&&S.gear&&S.speed<92){S.landed=true;S.over=true;S.score+=1500}
+ if(S.fuel<=0||S.hull<=0)S.over=true;
 }
-function dropMail() {
-  if (F.mail > 0 && F.mode === 'fly') {
-    F.mail--; F.dropped++; F.score += 650;
-    F.banner = 'MAIL AWAY — +650 · BULLSEYE DRIFT'; F.bannerT = 2.4;
-  }
+/* ---------- helpers ---------- */
+function rr(a,b,w,h,r){x.beginPath();x.roundRect(a,b,w,h,r)}
+function panel(a,b,w,h,fill='rgba(8,14,18,.88)'){rr(a,b,w,h,6);x.fillStyle=fill;x.fill();
+ x.strokeStyle='rgba(255,176,46,.5)';x.lineWidth=1.2;x.stroke()}
+function txt(s,a,b,size=14,color='#fff',align='left',weight=700){
+ x.font=`${weight} ${size}px Arial`;x.textAlign=align;x.fillStyle=color;x.fillText(s,a,b)}
+function bar(a,b,w,h,v,c1,c2){rr(a,b,w,h,3);x.fillStyle='rgba(255,255,255,.15)';x.fill();
+ const g=x.createLinearGradient(a,0,a+w,0);g.addColorStop(0,c1);g.addColorStop(1,c2);
+ rr(a,b,Math.max(4,w*Math.max(0,Math.min(1,v))),h,3);x.fillStyle=g;x.fill()}
+function gauge(cx,cy,r,label,val,min,max,unit){
+ x.beginPath();x.arc(cx,cy,r,0,TAU);x.fillStyle='#0c1116';x.fill();
+ x.strokeStyle='#8a5a20';x.lineWidth=2.5;x.stroke();
+ for(let i=0;i<=10;i++){const a=Math.PI*.75+i/10*Math.PI*1.5;x.beginPath();
+  x.moveTo(cx+Math.cos(a)*(r-9),cy+Math.sin(a)*(r-9));
+  x.lineTo(cx+Math.cos(a)*(r-4),cy+Math.sin(a)*(r-4));
+  x.strokeStyle=i>8?'#ff5a3c':'#d8cbb0';x.lineWidth=1.6;x.stroke()}
+ const a=Math.PI*.75+Math.max(0,Math.min(1,(val-min)/(max-min)))*Math.PI*1.5;
+ x.beginPath();x.moveTo(cx,cy);x.lineTo(cx+Math.cos(a)*(r-11),cy+Math.sin(a)*(r-11));
+ x.strokeStyle='#ffb02e';x.lineWidth=3;x.lineCap='round';x.stroke();
+ x.beginPath();x.arc(cx,cy,4.5,0,TAU);x.fillStyle='#e8dcc4';x.fill();
+ txt(label,cx,cy+r-4,7.5,'#ffd9a0','center',800);
+ txt(unit,cx,cy+13,9,'#fff','center',800);}
+/* ---------- scene ---------- */
+function drawScene(){
+ /* chase art: slight pan/tilt with bank so steering reads in motion */
+ x.save();x.translate(W/2,H/2);x.rotate(S.bank*Math.PI/180*.16);x.translate(-W/2,-H/2);
+ if(bgReady){const ox=-S.px*.14,oy=S.py*.1;
+  x.drawImage(bg,-70+ox,-46+oy,W+140,H+92)}
+ else{const g=x.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,'#7fb2d8');g.addColorStop(.5,'#e88a3c');g.addColorStop(1,'#5e2410');
+  x.fillStyle=g;x.fillRect(-80,-60,W+160,H+120)}
+ x.restore();
+ const vg=x.createRadialGradient(640,320,260,640,360,860);
+ vg.addColorStop(0,'rgba(255,180,80,0)');vg.addColorStop(1,'rgba(24,8,0,.42)');
+ x.fillStyle=vg;x.fillRect(0,0,W,H);
+ /* speed dust streaks at frame edges */
+ x.strokeStyle='rgba(255,224,180,.32)';x.lineWidth=2;
+ for(let i=0;i<22;i++){const side=i%2?1:-1;
+  const yy=(i*89+S.t*460)%H,xx=side<0?(i*37)%190:W-(i*41)%190;
+  x.beginPath();x.moveTo(xx,yy);x.lineTo(xx-side*30,yy+7);x.stroke()}
+ /* dust front creeping from right + birds: scene motion */
+ x.save();x.globalAlpha=.16+.05*Math.sin(S.t*2);
+ const dg=x.createLinearGradient(880,0,1280,0);
+ dg.addColorStop(0,'rgba(255,140,50,0)');dg.addColorStop(1,'rgba(255,120,40,.85)');
+ x.fillStyle=dg;x.fillRect(880,120,400,430);x.restore();
+ x.strokeStyle='rgba(40,20,10,.75)';x.lineWidth=2.2;x.lineCap='round';
+ for(let i=0;i<7;i++){const bx=300+((i*173+S.t*36)%620),by=150+((i*47)%90)+Math.sin(S.t*3+i)*5,
+  f=Math.sin(S.t*9+i*1.7)*5;x.beginPath();
+  x.moveTo(bx-9,by+f);x.quadraticCurveTo(bx,by-4,bx,by);
+  x.quadraticCurveTo(bx,by-4,bx+9,by+f);x.stroke()}
+ /* next ring: small, ahead of the plane in the distance (top-10 pattern) */
+ const g=gates.find(g=>!g.hit)||gates[gates.length-1];
+ const ahead=Math.max(60,g.d-S.dist);
+ const sc=Math.max(.34,Math.min(1.05,430/ahead));
+ const gx=712+g.ox*.35-S.px*.5,gy=368+g.oy*.35-S.py*.45,gr=54*sc;
+ if(S.mode!=='land'&&SHOT!=='title'&&SHOT!=='debrief'){
+  x.save();x.shadowColor='#ff9a1e';x.shadowBlur=26+S.gateFlash*40;
+  x.beginPath();x.arc(gx,gy,gr,0,TAU);x.strokeStyle='#ffb02e';
+  x.lineWidth=6*sc+2.5;x.stroke();
+  x.beginPath();x.arc(gx,gy,gr*.8,0,TAU);
+  x.strokeStyle='rgba(255,236,190,.9)';x.lineWidth=2;x.stroke();x.restore();
+  for(let i=0;i<12;i++){const a=i/12*TAU+S.t*.8;x.beginPath();
+   x.arc(gx+Math.cos(a)*gr,gy+Math.sin(a)*gr,3,0,TAU);
+   x.fillStyle='#ffe9b0';x.fill()}
+  panel(gx-76,gy+gr+10,152,28,'rgba(16,10,4,.85)');
+  txt(`TARGET RING ${Math.min(8,S.ring+1)}/8 · ${Math.round(ahead)} m`,gx,gy+gr+29,12,'#ffd9a0','center',900);
+  /* flight-path marker + dotted guide from plane nose to ring */
+  x.setLineDash([3,9]);x.strokeStyle='rgba(255,214,130,.8)';x.lineWidth=2.5;
+  x.beginPath();x.moveTo(548+S.px*.25,468);x.lineTo(gx-gr*.5,gy+gr*.5);x.stroke();x.setLineDash([]);
+ }else if(S.mode==='land'){ /* approach lights to the mesa runway in the art */
+  x.setLineDash([4,10]);x.strokeStyle='rgba(125,255,176,.85)';x.lineWidth=3;
+  x.beginPath();x.moveTo(560,470);x.quadraticCurveTo(600,410,572,356);x.stroke();x.setLineDash([]);
+  for(let i=0;i<6;i++){const t=i/5,lx=560+(572-560)*t+Math.sin(t*2)*18,ly=470-114*t;
+   for(const off of[-26*(1-t)-8,26*(1-t)+8]){x.beginPath();x.arc(lx+off,ly,4-2*t,0,TAU);
+    x.fillStyle='#7dffb0';x.shadowColor='#7dffb0';x.shadowBlur=10;x.fill();x.shadowBlur=0}}
+  x.strokeStyle='#ffe9b0';x.lineWidth=2.5;x.strokeRect(512,338,122,20);
+  panel(428,300,290,30,'rgba(10,40,22,.92)');
+  txt('RUNWAY 27 · PAPI ●●○○ · GEAR '+(S.gear?'DOWN ✓':'UP [G]'),573,320,13,'#b6ffd0','center',900);}
+ /* mail sack falling with parachute after a drop */
+ if(S.dropAnim>0){const p=1-S.dropAnim,mx=640+S.px*.25,my=470+p*130;
+  x.beginPath();x.arc(mx,my-22,20,Math.PI,TAU);x.fillStyle='#e8e0cc';x.fill();
+  x.strokeStyle='#8a5a20';x.lineWidth=2;x.stroke();
+  x.beginPath();x.moveTo(mx-20,my-22);x.lineTo(mx,my);x.moveTo(mx+20,my-22);x.lineTo(mx,my);x.stroke();
+  rr(mx-11,my,22,18,4);x.fillStyle='#7a4a16';x.fill();
+  txt('MAIL',mx,my+13,8,'#ffe9c4','center',900)}
+ if(S.cam===1){ /* cockpit frame over the same scene */
+  x.fillStyle='rgba(16,11,7,.96)';x.beginPath();x.moveTo(0,H);x.lineTo(0,452);
+  x.quadraticCurveTo(640,372,W,452);x.lineTo(W,H);x.closePath();x.fill();
+  x.strokeStyle='#c98a3d';x.lineWidth=5;x.beginPath();
+  x.moveTo(0,452);x.quadraticCurveTo(640,372,W,452);x.stroke();
+  x.fillStyle='rgba(16,11,7,.9)';x.fillRect(618,0,44,120);
+  txt('COCKPIT CAM · C TO CHASE',640,516,15,'#ffd9a0','center',900)}
 }
-function makeCall(choice) {
-  F.decision = 0;
-  if (choice === 1) {
-    F.fuel = Math.max(5, F.fuel - 9); F.score += 900;
-    F.banner = 'PUSH ON — DUST WALL BEHIND YOU +900';
-  } else {
-    F.alt += 180; F.score += 300;
-    F.banner = 'DIVERTED HIGH — SAFE, SLOWER +300';
-  }
-  F.bannerT = 3;
+/* ---------- HUD: top-10 zone structure ---------- */
+function drawHUD(){
+ /* top strip */
+ x.fillStyle='rgba(8,12,16,.92)';x.fillRect(0,0,W,54);
+ x.fillStyle='#ffb02e';x.fillRect(0,54,W,2);
+ txt('DUSTLINE COURIER',16,24,19,'#fff6e0','left',900);
+ txt('SORTIE 3/9 · LAST LIGHT',16,44,11,'#ffd9a0','left',800);
+ txt('LANDFALL IN',452,20,10,'#cfe6ef','center',800);
+ const left=Math.max(0,287-Math.floor(S.time-257));
+ txt(`${Math.floor(left/60)}:${String(left%60).padStart(2,'0')}`,640,44,38,'#ff4a3c','center',900);
+ txt('RESCUED 9/9',806,20,10,'#b6ffd0','center',800);
+ txt('SCORE',1010,20,10,'#cfe6ef','center',800);
+ txt(S.score.toLocaleString(),1010,44,24,'#fff','center',900);
+ txt('9 SORTIES · 18 REFITS · 14 MEDALS',1256,24,12,'#ffe9b0','right',900);
+ txt('CHAIN ×'+S.chain+' · BANK 2,140 CR',1256,44,11,'#ffd9a0','right',800);
+ x.fillStyle='rgba(20,26,32,.9)';x.fillRect(0,56,W,18);
+ txt('SEASON 12/30 · PAR 6:40 · GOLD 1/7 · MEDALS 13/21 · NEXT: RED MESA 2.4 NM · DUST FRONT 4.0 KM · RESERVE 23% · BINGO IN 3:02',
+  640,69,10.5,'#9fc6d4','center',800);
+ /* left: stage goals checklist */
+ panel(14,80,196,168);
+ txt('★ STAGE 3/9 GOALS 3/6',24,102,12,'#ffd9a0','left',900);
+ txt('THE RUN HOME',24,120,13,'#fff','left',900);
+ const goals=[['Thread the 8 rings '+S.ring+'/8',S.ring>=8],
+  ['Drop mail at Red Mesa',S.dropped>0],['Stay below 400 ft',S.alt<400],
+  ['Beat the dust wall',false],['Hold speed gates ×8',S.chain>=8],
+  ['Land runway 27 by dusk',S.landed]];
+ goals.forEach((g,i)=>{txt(g[1]?'☑':'☐',24,142+i*18,12,g[1]?'#7dffb0':'#fff');
+  txt(g[0],42,142+i*18,11.5,'#e8f2f6','left',600)});
+ /* left: big speed + tapes */
+ txt('SPEED',24,262,10,'#cfe6ef','left',800);
+ txt(Math.round(S.speed),24,302,44,'#fff','left',900);
+ txt('KT · STALL 48',96,302,11,'#ffd9a0','left',800);
+ bar(24,312,150,7,S.speed/160,'#3ddc84','#ffd23e');
+ txt('THR '+Math.round(S.thr*100)+'% · FLAPS '+['UP','15°','30°'][S.flaps],24,336,11,'#ffe9c4','left',700);
+ /* left: round minimap */
+ x.save();x.beginPath();x.arc(96,442,74,0,TAU);x.clip();
+ const mg=x.createLinearGradient(0,368,0,516);
+ mg.addColorStop(0,'#2a4a3a');mg.addColorStop(.55,'#7a4a22');mg.addColorStop(1,'#4a2a12');
+ x.fillStyle=mg;x.fillRect(22,368,148,148);
+ x.strokeStyle='#57c8d8';x.lineWidth=9;x.beginPath();
+ x.moveTo(40,500);x.bezierCurveTo(90,450,70,420,140,384);x.stroke();
+ x.strokeStyle='#ffb02e';x.setLineDash([5,5]);x.lineWidth=3;x.beginPath();
+ x.moveTo(52,496);x.bezierCurveTo(96,448,104,420,150,392);x.stroke();x.setLineDash([]);
+ x.fillStyle='rgba(200,110,50,.55)';x.beginPath();x.arc(158,430,44,0,TAU);x.fill();
+ x.restore();
+ x.beginPath();x.arc(96,442,74,0,TAU);x.strokeStyle='#c98a3d';x.lineWidth=3;x.stroke();
+ txt('▲',86,462,16,'#fff','center',900);
+ txt('◎ RING '+(Math.min(8,S.ring+1)),128,404,10,'#ffe9b0','center',900);
+ txt('DUST WALL →',122,478,9,'#ffb090','center',900);
+ txt('GEAR '+(S.gear?'DOWN':'UP')+' · CAM '+(S.cam?'COCKPIT':'CHASE'),24,540,11,'#cfe6ef','left',800);
+ txt('WIND 250° 14 KT GUST 21',24,558,11,'#ffe9c4','left',700);
+ /* centre: heading tape + decision banner */
+ panel(492,80,296,40);
+ txt('HEADING',640,96,9,'#cfe6ef','center',800);
+ txt(String(Math.round(S.hdg)).padStart(3,'0')+'°',640,116,20,'#fff','center',900);
+ for(let i=-3;i<=3;i++){if(!i)continue;
+  txt(String(((Math.round(S.hdg/15)+i)*15%360+360)%360),640+i*40,114,11,'#9fc6d4','center',700)}
+ if(S.decision){panel(408,128,464,86,'rgba(14,10,20,.94)');
+  txt('⚠ DUST WALL 0:38 — YOUR CALL, PILOT',640,152,16,'#ffb02e','center',900);
+  panel(424,162,208,38,'rgba(150,70,8,.95)');
+  txt('1 PUSH ON LOW',528,180,14,'#fff','center',900);
+  txt('+900 · −9 fuel · rough',528,195,10.5,'#ffe9c4','center',700);
+  panel(648,162,208,38,'rgba(28,52,70,.95)');
+  txt('2 DIVERT HIGH',752,180,14,'#cfe6ef','center',900);
+  txt('+300 · safe · slower',752,195,10.5,'#9fc6d4','center',700)}
+ /* route progress: 5 stops, current highlighted */
+ panel(452,222,376,34,'rgba(8,14,18,.82)');
+ const stops=['DUST','RING 3','RED MESA','DUST WALL','RWY 27'];
+ stops.forEach((st,i)=>{const sx=492+i*74;
+  x.beginPath();x.arc(sx,236,6,0,TAU);
+  x.fillStyle=i<2?'#3ddc84':i===2?'#ffd23e':'rgba(255,255,255,.35)';x.fill();
+  if(i<4){x.strokeStyle='rgba(255,217,160,.7)';x.lineWidth=2;
+   x.beginPath();x.moveTo(sx+8,236);x.lineTo(sx+66,236);x.stroke()}
+  txt(st,sx,252,8.5,i===2?'#ffd23e':'#cfe6ef','center',800)});
+ /* right approach panel */
+ panel(1018,472,248,74);
+ txt('APPROACH · RWY 27 · 2.4 NM',1030,492,11,'#ffd9a0','left',900);
+ txt('GLIDE 3.0° · PAPI ●●○○ · X-WIND 7 KT',1030,512,10.5,'#cfe6ef','left',700);
+ bar(1030,522,180,7,.62,'#3ddc84','#ffd23e');
+ txt('ON PATH',1218,530,10,'#7dffb0','left',900);
+ /* left engine-rough panel */
+ panel(14,570,196,62,'rgba(30,14,8,.9)');
+ txt('⚠ ENGINE ROUGH · CHT 292°',24,592,11,'#ff9a7a','left',900);
+ txt('MIX LEAN 86% · POWER 84%',24,610,10.5,'#ffe9c4','left',700);
+ txt('PULLS RIGHT · TRIM 3°',24,626,10.5,'#cfe6ef','left',700);
+ /* centre-bottom event banner (ON RAILS class) */
+ if(S.msgT>0||SHOT==='cover'){
+  x.save();x.shadowColor='rgba(0,0,0,.6)';x.shadowBlur=12;
+  txt(S.msg,640,612,34,'#ffd23e','center',900);x.restore();
+  txt('CLEAN TURN · GATE 2 +1,000',640,632,12,'#ffe9c4','center',800)}
+ /* right: airframe / fuel / systems */
+ panel(1066,80,200,196);
+ txt('AIRFRAME',1078,102,11,'#ffd9a0','left',900);
+ txt(Math.round(S.hull)+'%',1254,104,16,'#7dffb0','right',900);
+ bar(1078,110,176,7,S.hull/100,'#3ddc84','#b6ffd0');
+ const sys=[['L WING',92],['R WING',88],['ENGINE',84],['RUDDER',96]];
+ sys.forEach((s,i)=>{txt(s[0],1078,138+i*18,10.5,'#cfe6ef','left',700);
+  bar(1146,130+i*18,76,6,s[1]/100,'#57c8d8','#b6ffd0');
+  txt(s[1]+'%',1254,138+i*18,10.5,'#fff','right',800)});
+ txt('FUEL',1078,220,11,'#ffd9a0','left',900);
+ txt(Math.round(S.fuel)+'%',1254,222,15,S.fuel<35?'#ff7a5c':'#fff','right',900);
+ bar(1078,228,176,8,S.fuel/100,'#ff5a3c','#ffd23e');
+ txt(S.fuel<35?'⚠ BINGO FUEL — LAND SOON':'RANGE 42 NM · BURN 0.8/MIN',
+  1078,254,10.5,S.fuel<35?'#ff9a7a':'#cfe6ef','left',800);
+ txt('MAIL '+S.mail+' ABOARD · DROP [SPACE]',1078,270,10.5,'#ffe9c4','left',800);
+ /* right: big altitude + radio */
+ txt('ALTITUDE',1256,300,10,'#cfe6ef','right',800);
+ txt(Math.round(S.alt),1256,340,44,'#fff','right',900);
+ txt('FT AGL · VS '+(S.vs>=0?'+':'')+Math.round(S.vs),1256,360,11,'#ffd9a0','right',800);
+ panel(1018,378,248,86);
+ txt('📻 RADIO — MARA VOSS, TOWER',1030,400,11,'#ffd9a0','left',900);
+ txt(S.alt<160?'“Keep it low, Jenny — ring ahead!”':'“Dust wall closing. Commit or climb.”',
+  1030,424,12.5,'#fff','left',600);
+ txt('CH 12 · RED MESA TOWER · 2.4 NM',1030,446,10.5,'#9fc6d4','left',700);
+ /* bottom: full-width lit gauge strip */
+ x.fillStyle='rgba(8,11,14,.97)';x.fillRect(0,642,W,78);
+ x.fillStyle='#c98a3d';x.fillRect(0,642,W,2);
+ gauge(92,684,32,'RPM',S.thr*24,0,28,'×100');
+ gauge(232,684,32,'AIRSPEED',S.speed,0,180,'KT');
+ gauge(372,684,32,'ALTIMETER',S.alt,0,1500,'FT');
+ x.save();x.beginPath();x.arc(512,684,34,0,TAU);x.clip();
+ x.fillStyle='#57a8d8';x.fillRect(478,650,68,34);
+ x.fillStyle='#8a5a2a';x.fillRect(478,684,68,34);
+ x.strokeStyle='#fff';x.lineWidth=2.5;x.beginPath();
+ x.moveTo(482,684);x.lineTo(542,684);x.stroke();x.restore();
+ x.beginPath();x.arc(512,684,34,0,TAU);x.strokeStyle='#8a5a20';x.lineWidth=2.5;x.stroke();
+ txt('ATTITUDE',512,712,7.5,'#ffd9a0','center',800);
+ gauge(652,684,32,'HEADING',S.hdg,0,360,'°');
+ gauge(792,684,32,'VERT SPD',S.vs,-1000,1000,'FPM');
+ gauge(932,684,32,'FUEL PRESS',S.fuel,0,100,'%');
+ gauge(1072,684,32,'CHT',292,100,400,'°F');
+ txt('WASD pitch/roll · SHIFT throttle',1188,676,10,'rgba(255,255,255,.75)','center',700);
+ txt('SPACE drop · F flaps · G gear',1188,692,10,'rgba(255,255,255,.75)','center',700);
+ txt('C camera · R restart',1188,708,10,'rgba(255,255,255,.75)','center',700);
+ if(S.paused){x.fillStyle='rgba(0,0,0,.55)';x.fillRect(0,0,W,H);
+  txt('PAUSED',640,360,54,'#fff','center',900)}
 }
-/* 8 ring gates strung down the canyon, each offset from centreline */
-const gates = [];
-for (let i = 0; i < 8; i++) {
-  gates.push({ at: 420 + i * 520, ox: Math.sin(i * 1.7) * 150,
-    oy: Math.cos(i * 2.3) * 70, passed: false });
+function drawTitle(){
+ drawScene();x.fillStyle='rgba(16,8,2,.38)';x.fillRect(0,0,W,H);
+ txt('DUSTLINE',640,128,88,'#fff6e0','center',900);
+ txt('COURIER',640,212,88,'#ffb02e','center',900);
+ txt('9 SORTIES · 5 CANYON STOPS · 3 AIRCRAFT · 18 REFITS · 14 MEDALS · 20 FEATS',
+  640,252,19,'#ffe9c4','center',800);
+ txt('Thread the rings. Drop the mail. Beat the dust wall. Land her home.',
+  640,284,18,'#fff','center',600);
+ const cards=[['SORTIE 3/9','CANYON LEG','8 rings · mail drop · dust wall'],
+  ['AIRCRAFT','YELLOW JENNY','N7DC · refits 6/18 fitted'],
+  ['CAREER','14 MEDALS','2,140 CR · best chain ×8']];
+ cards.forEach((c,i)=>{panel(300+i*240,330,210,100);
+  txt(c[0],405+i*240,360,13,'#ffd9a0','center',800);
+  txt(c[1],405+i*240,390,20,'#fff','center',900);
+  txt(c[2],405+i*240,414,13,'#cfe6ef','center',600)});
+ panel(490,466,300,56,'rgba(150,70,8,.96)');
+ txt('▶  FLY SORTIE 3',640,502,23,'#fff','center',900);
+ txt('WASD / arrows · SHIFT throttle · SPACE drop · F flaps · G gear · C camera',
+  640,566,15,'#ffe9c4','center',700);
 }
-function stepFlight(dt) {
-  if (F.paused || F.over) return;
-  F.clock += dt; F.elapsed += dt;
-  F.bannerT = Math.max(0, F.bannerT - dt);
-  const rollIn = (held['a'] || held['arrowleft'] ? -1 : 0)
-               + (held['d'] || held['arrowright'] ? 1 : 0);
-  const pitchIn = (held['w'] || held['arrowup'] ? 1 : 0)
-                - (held['s'] || held['arrowdown'] ? 1 : 0);
-  F.bank += ((rollIn * 38 + F.windKt * 0.25) - F.bank) * dt * 3;
-  F.offsetX = (F.offsetX + rollIn * dt * 260) * 0.985;
-  F.offsetY = (F.offsetY + pitchIn * dt * 170) * 0.98;
-  F.alt = Math.max(40, Math.min(1400,
-    F.alt + pitchIn * dt * 190 + (F.throttle - 0.55) * dt * 60));
-  F.vspeed = pitchIn * 420 + (F.throttle - 0.55) * 180;
-  if (held['shift']) F.throttle = Math.min(1, F.throttle + dt * 0.5);
-  if (held['control']) F.throttle = Math.max(0.15, F.throttle - dt * 0.5);
-  F.speed += ((62 + F.throttle * 92 - F.flaps * 9) - F.speed) * dt * 1.4;
-  F.dist += F.speed * dt * 2.1;
-  F.fuel = Math.max(0, F.fuel - dt * (0.55 + F.throttle * 0.8));
-  F.heading = (318 + F.bank * 0.35 + 360) % 360;
-  if (F.alt < 90 && F.speed > 125) {
-    F.hull = Math.max(0, F.hull - dt * 4); F.shake = 3;
-  }
-  for (const gate of gates) {
-    if (gate.passed || F.dist <= gate.at) continue;
-    gate.passed = true;
-    const err = Math.hypot(F.offsetX - gate.ox, F.offsetY - gate.oy);
-    if (err < 95) {
-      F.ring++; F.chain++;
-      const pts = 400 + F.chain * 75; F.score += pts;
-      F.banner = 'GATE ' + F.ring + '/8 CLEAN ×' + F.chain + ' — +' + pts;
-    } else {
-      F.chain = 0; F.banner = 'GATE MISSED — CHAIN BROKEN';
-    }
-    F.bannerT = 2.4;
-    if (F.ring === 2) F.decision = 1;      /* dust wall call, after gate 2 */
-    if (F.ring >= 8) {
-      F.mode = 'land';
-      F.banner = 'FINAL — RUNWAY 27 AHEAD · GEAR DOWN [G]'; F.bannerT = 4;
-    }
-  }
-  if (F.mode === 'land' && F.alt < 70 && F.gearDown && F.speed < 96) {
-    F.landed = true; F.over = true; F.score += 1500;
-  }
-  if (F.fuel <= 0 || F.hull <= 0) F.over = true;
+function drawDebrief(){
+ drawScene();drawHUD();x.fillStyle='rgba(14,7,2,.6)';x.fillRect(0,0,W,H);
+ panel(350,104,580,486,'rgba(10,15,20,.97)');
+ txt('★ SORTIE COMPLETE ★',640,166,38,'#ffb02e','center',900);
+ txt('CANYON LEG 03 — RED MESA DELIVERED',640,198,15,'#ffe9c4','center',800);
+ const rows=[['Rings threaded',S.ring+' / 8'],['Mail delivered',S.dropped+' / 3'],
+  ['Best chain','×'+Math.max(S.chain,8)],['Hull remaining',Math.round(S.hull)+'%'],
+  ['Fuel remaining',Math.round(S.fuel)+'%'],['Landing grade','A− · centreline'],
+  ['Score',S.score.toLocaleString()],['Career bank','2,140 CR · 14 medals']];
+ rows.forEach((r,i)=>{txt(r[0],430,244+i*37,16,'#cfe6ef');
+  txt(r[1],850,244+i*37,16,'#fff','right',900)});
+ panel(490,518,300,48,'rgba(150,70,8,.96)');
+ txt('NEXT SORTIE ▶',640,549,20,'#fff','center',900);
 }
-/* ---------------- drawing helpers ---------------- */
-function rounded(x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r); }
-function panel(x, y, w, h, fill) {
-  rounded(x, y, w, h, 10);
-  g.fillStyle = fill || 'rgba(10,18,26,.87)'; g.fill();
-  g.strokeStyle = 'rgba(255,190,90,.55)'; g.lineWidth = 1.5; g.stroke();
-}
-function text(str, x, y, size, color, align, weight) {
-  g.font = (weight || 700) + ' ' + (size || 16) + 'px Arial';
-  g.textAlign = align || 'left';
-  g.fillStyle = color || '#ffffff';
-  g.fillText(str, x, y);
-}
-function meter(x, y, w, h, frac, c1, c2) {
-  rounded(x, y, w, h, 4);
-  g.fillStyle = 'rgba(255,255,255,.16)'; g.fill();
-  const grad = g.createLinearGradient(x, 0, x + w, 0);
-  grad.addColorStop(0, c1); grad.addColorStop(1, c2);
-  rounded(x, y, w * Math.max(0, Math.min(1, frac)), h, 4);
-  g.fillStyle = grad; g.fill();
-}
-function dial(cx, cy, r, label, value, lo, hi, unit) {
-  g.beginPath(); g.arc(cx, cy, r, 0, TAU);
-  g.fillStyle = '#10161c'; g.fill();
-  g.strokeStyle = '#c98a3d'; g.lineWidth = 3; g.stroke();
-  g.beginPath(); g.arc(cx, cy, r - 6, 0, TAU);
-  g.strokeStyle = 'rgba(255,255,255,.25)'; g.lineWidth = 1; g.stroke();
-  for (let i = 0; i <= 10; i++) {
-    const a = Math.PI * 0.75 + (i / 10) * Math.PI * 1.5;
-    g.beginPath();
-    g.moveTo(cx + Math.cos(a) * (r - 12), cy + Math.sin(a) * (r - 12));
-    g.lineTo(cx + Math.cos(a) * (r - 6), cy + Math.sin(a) * (r - 6));
-    g.strokeStyle = i > 8 ? '#ff5a3c' : '#e8dcc4'; g.lineWidth = 2; g.stroke();
-  }
-  const t = Math.max(0, Math.min(1, (value - lo) / (hi - lo)));
-  const a = Math.PI * 0.75 + t * Math.PI * 1.5;
-  g.beginPath(); g.moveTo(cx, cy);
-  g.lineTo(cx + Math.cos(a) * (r - 14), cy + Math.sin(a) * (r - 14));
-  g.strokeStyle = '#ffb02e'; g.lineWidth = 4; g.lineCap = 'round'; g.stroke();
-  g.beginPath(); g.arc(cx, cy, 6, 0, TAU);
-  g.fillStyle = '#e8dcc4'; g.fill();
-  text(label, cx, cy + r - 7, 8, '#ffd9a0', 'center', 800);
-  text(unit, cx, cy + 15, 10, '#ffffff', 'center', 800);
-}
-function backdrop(drift) {
-  if (canyonReady) {
-    const zoom = 1.06, bw = W * zoom, bh = H * zoom;
-    g.drawImage(canyon, (W - bw) / 2 + (drift || 0), (H - bh) / 2, bw, bh);
-  } else {
-    const sky = g.createLinearGradient(0, 0, 0, H);
-    sky.addColorStop(0, '#f7a54b'); sky.addColorStop(0.55, '#c65a2e');
-    sky.addColorStop(1, '#5c2413');
-    g.fillStyle = sky; g.fillRect(0, 0, W, H);
-  }
-  const shade = g.createLinearGradient(0, 0, 0, H);
-  shade.addColorStop(0, 'rgba(30,10,40,.18)');
-  shade.addColorStop(0.5, 'rgba(0,0,0,0)');
-  shade.addColorStop(1, 'rgba(20,5,0,.34)');
-  g.fillStyle = shade; g.fillRect(0, 0, W, H);
-}
-/* the dust wall: a boiling amber front eating the right horizon */
-function dustWall(x0) {
-  for (let i = 0; i < 26; i++) {
-    const px = x0 + (i % 6) * 34 + Math.sin(i * 2.1 + F.clock) * 8;
-    const py = 300 - Math.floor(i / 6) * 52 + Math.cos(i * 1.3) * 14;
-    const r = 46 + (i % 5) * 13;
-    const puff = g.createRadialGradient(px, py, 4, px, py, r);
-    puff.addColorStop(0, 'rgba(238,164,84,.50)');
-    puff.addColorStop(1, 'rgba(238,164,84,0)');
-    g.fillStyle = puff;
-    g.beginPath(); g.arc(px, py, r, 0, TAU); g.fill();
-  }
-}
-/* Southwest Freight crawling the canyon floor, smoke trailing */
-function freightTrain(x, y, s) {
-  g.save(); g.translate(x, y); g.scale(s, s);
-  for (let i = 0; i < 9; i++) {
-    g.beginPath();
-    g.arc(-16 - i * 15, -34 - i * 7, 7 + i * 2.4, 0, TAU);
-    g.fillStyle = 'rgba(240,230,220,' + (0.5 - i * 0.045) + ')'; g.fill();
-  }
-  g.fillStyle = '#2b2b30'; g.fillRect(-52, -26, 66, 22);
-  g.fillRect(-58, -38, 12, 14); g.fillRect(2, -40, 16, 36);
-  g.fillStyle = '#8a2f1d';
-  for (let i = 0; i < 4; i++) g.fillRect(24 + i * 46, -22, 42, 18);
-  g.fillStyle = '#f2c14e'; g.fillRect(-52, -10, 66, 4);
-  g.fillStyle = '#141416';
-  for (let i = 0; i < 12; i++) {
-    g.beginPath(); g.arc(-42 + i * 19, 0, 5, 0, TAU); g.fill();
-  }
-  text('SOUTHWEST FREIGHT', 60, 16, 11, 'rgba(255,235,200,.9)', 'center', 800);
-  g.restore();
-}
-/* next ring gate, chevroned, with its distance tag */
-function ringGate(cx, cy, r, label) {
-  g.beginPath(); g.arc(cx, cy, r, 0, TAU);
-  g.strokeStyle = 'rgba(255,176,46,.95)'; g.lineWidth = 13; g.stroke();
-  g.beginPath(); g.arc(cx, cy, r, 0, TAU);
-  g.strokeStyle = 'rgba(255,240,200,.9)'; g.lineWidth = 3; g.stroke();
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * TAU + F.clock * 0.4;
-    const px = cx + Math.cos(a) * r, py = cy + Math.sin(a) * r;
-    g.save(); g.translate(px, py); g.rotate(a + Math.PI / 2);
-    g.beginPath(); g.moveTo(-9, 6); g.lineTo(0, -8); g.lineTo(9, 6);
-    g.strokeStyle = '#fff3d6'; g.lineWidth = 4; g.stroke(); g.restore();
-  }
-  panel(cx - 74, cy - r - 44, 148, 30);
-  text(label, cx, cy - r - 23, 15, '#ffd9a0', 'center', 800);
-}
-/* Yellow Jenny biplane, chase view: shaded wings, struts, radial
-   cowling, pilot with scarf, spoked wheels, prop blur disc.       */
-function biplane(cx, cy, s, bankDeg) {
-  g.save(); g.translate(cx, cy);
-  g.rotate(bankDeg * Math.PI / 180); g.scale(s, s);
-  g.beginPath(); g.ellipse(6, 122, 215, 22, 0, 0, TAU);
-  g.fillStyle = 'rgba(20,5,0,.34)'; g.fill();
-  const glow = g.createRadialGradient(-190, -70, 10, -190, -70, 340);
-  glow.addColorStop(0, 'rgba(255,170,70,.32)');
-  glow.addColorStop(1, 'rgba(255,170,70,0)');
-  g.fillStyle = glow; g.fillRect(-350, -230, 700, 460);
-  for (let i = 0; i < 14; i++) {           /* exhaust trail */
-    g.beginPath();
-    g.arc(-14 - i * 13, -56 + i * 7 + Math.sin(i * 1.7 + F.clock * 9) * 4,
-      5 + i * 2.1, 0, TAU);
-    g.fillStyle = 'rgba(255,214,170,' + (0.30 - i * 0.019) + ')'; g.fill();
-  }
-  /* tailplane + striped fin */
-  const tailGrad = g.createLinearGradient(-120, 60, 120, 60);
-  tailGrad.addColorStop(0, '#8a4d08'); tailGrad.addColorStop(0.45, '#e99a16');
-  tailGrad.addColorStop(1, '#7a3f06');
-  g.beginPath();
-  g.moveTo(-10, 52); g.quadraticCurveTo(-80, 66, -120, 97);
-  g.quadraticCurveTo(-70, 105, -26, 92); g.lineTo(0, 78); g.lineTo(28, 92);
-  g.quadraticCurveTo(76, 105, 120, 95);
-  g.quadraticCurveTo(78, 64, 12, 52); g.closePath();
-  g.fillStyle = tailGrad; g.fill();
-  g.strokeStyle = 'rgba(60,28,2,.8)'; g.lineWidth = 2.5; g.stroke();
-  const finGrad = g.createLinearGradient(0, 0, 0, 94);
-  finGrad.addColorStop(0, '#ffd23e'); finGrad.addColorStop(1, '#c97a0d');
-  g.beginPath();
-  g.moveTo(-4, 6); g.quadraticCurveTo(35, 25, 31, 79);
-  g.quadraticCurveTo(14, 93, -8, 91);
-  g.quadraticCurveTo(-23, 50, -4, 6);
-  g.fillStyle = finGrad; g.fill(); g.stroke();
-  g.save();
-  g.beginPath();
-  g.moveTo(-4, 6); g.quadraticCurveTo(35, 25, 31, 79);
-  g.quadraticCurveTo(14, 93, -8, 91);
-  g.quadraticCurveTo(-23, 50, -4, 6); g.clip();
-  g.fillStyle = '#b83a1e'; g.fillRect(8, 8, 9, 86);
-  g.fillStyle = '#205a7a'; g.fillRect(19, 8, 8, 86);
-  g.restore();
-  text('N7DC', 1, 66, 15, '#4a2403', 'center', 900);
-  /* one wing: gradient skin, ribs, aileron hinge, lit leading edge */
-  function wing(yy, halfW, thick, upper) {
-    const grad = g.createLinearGradient(-halfW, yy, halfW, yy);
-    grad.addColorStop(0, '#7a3f06');
-    grad.addColorStop(0.22, upper ? '#f7b81e' : '#d98f10');
-    grad.addColorStop(0.52, '#ffe27a');
-    grad.addColorStop(0.8, upper ? '#e99a16' : '#b96f0a');
-    grad.addColorStop(1, '#6b3405');
-    g.beginPath();
-    g.moveTo(-halfW, yy + 10);
-    g.quadraticCurveTo(-halfW * 0.72, yy - thick - 4, -halfW * 0.3, yy - thick * 0.7);
-    g.quadraticCurveTo(0, yy - thick * 0.35, halfW * 0.42, yy - thick * 0.85);
-    g.quadraticCurveTo(halfW * 0.82, yy - thick - 2, halfW, yy + 4);
-    g.quadraticCurveTo(halfW * 0.7, yy + thick + 6, halfW * 0.28, yy + thick * 0.75);
-    g.quadraticCurveTo(-halfW * 0.35, yy + thick + 4, -halfW, yy + 10);
-    g.closePath();
-    g.fillStyle = grad; g.fill();
-    g.strokeStyle = 'rgba(60,28,2,.85)'; g.lineWidth = 3; g.stroke();
-    g.lineWidth = 2;
-    for (let i = -8; i <= 8; i++) {
-      if (!i) continue;
-      const rx = i * halfW / 9;
-      g.strokeStyle = i < 0 ? 'rgba(255,240,190,.34)' : 'rgba(110,55,5,.42)';
-      g.beginPath();
-      g.moveTo(rx, yy - thick * 0.62 + Math.abs(i) * 0.7);
-      g.quadraticCurveTo(rx + 5, yy, rx + 9, yy + thick * 0.68);
-      g.stroke();
-    }
-    g.strokeStyle = 'rgba(80,40,4,.55)'; g.lineWidth = 2.5;
-    g.beginPath();
-    g.moveTo(-halfW * 0.94, yy + 4);
-    g.quadraticCurveTo(0, yy + thick * 0.15, halfW * 0.94, yy - 2);
-    g.stroke();
-    g.strokeStyle = 'rgba(255,246,205,.85)'; g.lineWidth = 3;
-    g.beginPath();
-    g.moveTo(-halfW * 0.96, yy + 2);
-    g.quadraticCurveTo(-halfW * 0.4, yy - thick - 2, 0, yy - thick * 0.42);
-    g.quadraticCurveTo(halfW * 0.55, yy - thick, halfW * 0.97, yy);
-    g.stroke();
-    /* roundels near the tips */
-    for (const sx of [-0.78, 0.78]) {
-      g.beginPath(); g.arc(halfW * sx, yy + 1, 13, 0, TAU);
-      g.fillStyle = '#205a7a'; g.fill();
-      g.beginPath(); g.arc(halfW * sx, yy + 1, 8, 0, TAU);
-      g.fillStyle = '#f4ead2'; g.fill();
-      g.beginPath(); g.arc(halfW * sx, yy + 1, 4, 0, TAU);
-      g.fillStyle = '#b83a1e'; g.fill();
-    }
-  }
-  wing(40, 220, 21, false);                /* lower wing */
-  /* fuselage with cheatline and mail door */
-  const bodyGrad = g.createLinearGradient(-46, 0, 46, 0);
-  bodyGrad.addColorStop(0, '#8a4d08'); bodyGrad.addColorStop(0.28, '#f7b81e');
-  bodyGrad.addColorStop(0.52, '#ffe89a'); bodyGrad.addColorStop(0.78, '#e99a16');
-  bodyGrad.addColorStop(1, '#6b3405');
-  g.beginPath();
-  g.moveTo(0, -88);
-  g.quadraticCurveTo(39, -76, 43, -28);
-  g.quadraticCurveTo(43, 22, 24, 63);
-  g.quadraticCurveTo(14, 87, 0, 91);
-  g.quadraticCurveTo(-16, 87, -26, 58);
-  g.quadraticCurveTo(-43, 18, -43, -30);
-  g.quadraticCurveTo(-39, -76, 0, -88);
-  g.fillStyle = bodyGrad; g.fill();
-  g.strokeStyle = 'rgba(60,28,2,.85)'; g.lineWidth = 3; g.stroke();
-  g.strokeStyle = '#205a7a'; g.lineWidth = 7;
-  g.beginPath(); g.moveTo(-40, 6); g.quadraticCurveTo(0, 16, 40, 6); g.stroke();
-  rounded(-24, 22, 48, 34, 6);
-  g.fillStyle = 'rgba(255,244,214,.92)'; g.fill();
-  g.strokeStyle = 'rgba(60,28,2,.7)'; g.lineWidth = 2; g.stroke();
-  text('MAIL', 0, 44, 16, '#7a3f06', 'center', 900);
-  /* struts + cross wires between the wings */
-  g.strokeStyle = '#5c3405'; g.lineWidth = 5; g.lineCap = 'round';
-  for (const sx of [-150, -84, 84, 150]) {
-    g.beginPath(); g.moveTo(sx, 34); g.lineTo(sx * 0.92, -34); g.stroke();
-  }
-  g.strokeStyle = 'rgba(40,22,4,.65)'; g.lineWidth = 1.6;
-  for (const sx of [-150, 84]) {
-    g.beginPath(); g.moveTo(sx, 34); g.lineTo(sx + 66, -34); g.stroke();
-    g.beginPath(); g.moveTo(sx + 66, 34); g.lineTo(sx, -34); g.stroke();
-  }
-  wing(-38, 236, 23, true);                /* upper wing */
-  /* cabane struts */
-  g.strokeStyle = '#5c3405'; g.lineWidth = 5;
-  g.beginPath(); g.moveTo(-26, -52); g.lineTo(-40, -36); g.stroke();
-  g.beginPath(); g.moveTo(26, -52); g.lineTo(40, -36); g.stroke();
-  /* pilot: helmet, goggles, streaming scarf */
-  g.beginPath(); g.arc(0, -58, 17, 0, TAU);
-  g.fillStyle = '#e8b58a'; g.fill();
-  g.beginPath(); g.arc(0, -63, 17, Math.PI, TAU);
-  g.fillStyle = '#6b3a16'; g.fill();
-  g.fillStyle = '#2b2b30'; g.fillRect(-15, -66, 30, 8);
-  g.fillStyle = '#bfe3f2';
-  g.beginPath(); g.arc(-7, -62, 5, 0, TAU); g.fill();
-  g.beginPath(); g.arc(7, -62, 5, 0, TAU); g.fill();
-  g.beginPath();
-  g.moveTo(10, -50);
-  g.quadraticCurveTo(44, -44 + Math.sin(F.clock * 7) * 5, 66, -30);
-  g.quadraticCurveTo(40, -30, 12, -38); g.closePath();
-  g.fillStyle = '#b83a1e'; g.fill();
-  /* radial cowling + prop blur */
-  g.beginPath(); g.ellipse(0, -84, 34, 20, 0, 0, TAU);
-  g.fillStyle = '#3a3f45'; g.fill();
-  g.strokeStyle = '#14161a'; g.lineWidth = 3; g.stroke();
-  for (let i = 0; i < 7; i++) {
-    const a = (i / 7) * TAU;
-    g.beginPath();
-    g.arc(Math.cos(a) * 22, -84 + Math.sin(a) * 12, 6, 0, TAU);
-    g.fillStyle = '#22262b'; g.fill();
-  }
-  g.beginPath(); g.ellipse(0, -92, 96, 15, 0, 0, TAU);
-  g.fillStyle = 'rgba(60,40,20,.30)'; g.fill();
-  g.strokeStyle = 'rgba(255,230,190,.35)'; g.lineWidth = 2; g.stroke();
-  g.beginPath(); g.arc(0, -92, 9, 0, TAU);
-  g.fillStyle = '#c98a3d'; g.fill();
-  /* fixed gear, spoked wheels */
-  g.strokeStyle = '#4a2c08'; g.lineWidth = 6;
-  g.beginPath(); g.moveTo(-24, 52); g.lineTo(-52, 96); g.stroke();
-  g.beginPath(); g.moveTo(24, 52); g.lineTo(52, 96); g.stroke();
-  g.beginPath(); g.moveTo(-52, 96); g.lineTo(52, 96); g.stroke();
-  for (const sx of [-56, 56]) {
-    g.beginPath(); g.arc(sx, 100, 19, 0, TAU);
-    g.fillStyle = '#1c1c20'; g.fill();
-    g.strokeStyle = '#e8dcc4'; g.lineWidth = 2;
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * TAU + F.clock * 6;
-      g.beginPath(); g.moveTo(sx, 100);
-      g.lineTo(sx + Math.cos(a) * 16, 100 + Math.sin(a) * 16); g.stroke();
-    }
-    g.beginPath(); g.arc(sx, 100, 5, 0, TAU);
-    g.fillStyle = '#c98a3d'; g.fill();
-  }
-  /* tip lights */
-  g.beginPath(); g.arc(-236, -36, 6, 0, TAU);
-  g.fillStyle = '#ff4a3c'; g.fill();
-  g.beginPath(); g.arc(236, -36, 6, 0, TAU);
-  g.fillStyle = '#3ce88a'; g.fill();
-  g.restore();
-}
-/* ---------------- HUD ---------------- */
-function compassStrip() {
-  panel(430, 22, 420, 46);
-  const marks = [255, 270, 285, 300, 330, 345, 0, 15];
-  marks.forEach((m, i) => text(String(m), 462 + i * 50, 56, 13,
-    '#cfe0ea', 'center', 700));
-  text(Math.round(F.heading) + '°', 640, 46, 21, '#ffb02e', 'center', 900);
-  g.beginPath(); g.moveTo(632, 54); g.lineTo(648, 54); g.lineTo(640, 64);
-  g.closePath(); g.fillStyle = '#ffb02e'; g.fill();
-}
-function leftStack() {
-  text('DUSTLINE', 26, 52, 44, '#ffffff', 'left', 900);
-  text('COURIER', 26, 94, 44, '#ffb02e', 'left', 900);
-  text('SOUTHWEST MAIL RUN — CANYON LEG 03', 28, 118, 14, '#ffe9c4', 'left', 800);
-  text('N7DC · YELLOW JENNY BIPLANE', 28, 138, 13, '#ffd9a0', 'left', 700);
-  text('9 SORTIES · 18 REFITS · 14 MEDALS · 20 FEATS', 28, 158, 13,
-    '#ffffff', 'left', 800);
-  const rows = [
-    ['AIRSPEED', String(Math.round(F.speed)), 'KT'],
-    ['ALTITUDE', String(Math.round(F.alt)), 'FT'],
-    ['HEADING', Math.round(F.heading) + '°', '']
-  ];
-  rows.forEach((row, i) => {
-    const y = 176 + i * 96;
-    panel(22, y, 158, 84);
-    text(row[0], 36, y + 26, 13, '#ffd9a0', 'left', 800);
-    text(row[1], 36, y + 66, 42, '#ffffff', 'left', 900);
-    text(row[2], 162, y + 66, 15, '#cfe0ea', 'right', 800);
-  });
-  panel(22, 464, 196, 74);
-  text('VS ' + Math.round(F.vspeed) + ' FT/MIN', 36, 490, 15, '#fff', 'left', 800);
-  text('WIND 250° ' + F.windKt + ' KT GUST 21', 36, 512, 13, '#cfe0ea', 'left', 700);
-  text('CHT 292° · OIL 68 · STALL 48', 36, 530, 12, '#ffd9a0', 'left', 700);
-  panel(22, 548, 252, 86);
-  text('📻 RADIO CH 12 — DUSTLINE OPS', 36, 574, 13, '#ffb02e', 'left', 800);
-  text('"Dust wall closing. Commit or climb."', 36, 598, 14, '#fff', 'left', 700);
-  text('— MARA VOSS, TOWER', 36, 620, 12, '#cfe0ea', 'left', 700);
-}
-function decisionPanel() {
-  panel(196, 196, 318, 128, 'rgba(26,14,8,.92)');
-  text('⚠ DUST WALL', 216, 230, 19, '#ffb02e', 'left', 900);
-  text('0:38', 494, 234, 34, '#ff7a4a', 'right', 900);
-  text('YOUR CALL, PILOT — commit or climb', 216, 254, 13, '#ffe9c4', 'left', 700);
-  rounded(212, 264, 286, 26, 6);
-  g.fillStyle = '#8a4d08'; g.fill();
-  text('1  PUSH ON low  +900 · −9 fuel', 226, 282, 15, '#fff', 'left', 800);
-  rounded(212, 294, 286, 26, 6);
-  g.fillStyle = '#274b63'; g.fill();
-  text('2  DIVERT HIGH  +300 · safe', 226, 312, 15, '#fff', 'left', 800);
-}
-function rightStack() {
-  panel(1010, 22, 248, 176);
-  text('✈ MISSION · SORTIE 3/9', 1028, 50, 16, '#ffb02e', 'left', 900);
-  const tasks = [
-    ['Thread canyon gates ' + F.ring + '/8', F.ring >= 8],
-    ['Drop mail at Red Mesa', F.dropped >= 1],
-    ['Stay below 400 ft', true],
-    ['Beat the dust wall', false],
-    ['Land runway 27', F.landed]
-  ];
-  tasks.forEach((task, i) => {
-    const y = 78 + i * 24;
-    g.strokeStyle = '#ffd9a0'; g.lineWidth = 2;
-    g.strokeRect(1028, y - 13, 14, 14);
-    if (task[1]) text('✓', 1035, y, 14, '#3ce88a', 'center', 900);
-    text(task[0], 1052, y, 14, '#ffffff', 'left', 700);
-  });
-  meter(1028, 182, 212, 7, 0.34, '#ff7a4a', '#ffb02e');
-  panel(1010, 210, 248, 150);
-  text('MAP · RED CANYON', 1028, 236, 14, '#ffd9a0', 'left', 800);
-  g.strokeStyle = '#57c8e8'; g.lineWidth = 5; g.lineCap = 'round';
-  g.beginPath(); g.moveTo(1064, 336);
-  g.quadraticCurveTo(1110, 300, 1148, 252); g.stroke();
-  g.strokeStyle = '#ffb02e'; g.lineWidth = 3; g.setLineDash([2, 7]);
-  g.beginPath(); g.moveTo(1064, 336);
-  g.quadraticCurveTo(1140, 322, 1216, 272); g.stroke();
-  g.setLineDash([]);
-  text('▲ YOU', 1052, 330, 12, '#fff', 'left', 800);
-  text('◎ GATE', 1160, 262, 12, '#ffd9a0', 'left', 800);
-  text('DUST WALL →', 1150, 348, 12, '#ff7a4a', 'left', 800);
-  panel(1010, 372, 248, 104);
-  text('FUEL', 1028, 400, 14, '#ffd9a0', 'left', 800);
-  meter(1084, 388, 118, 13, F.fuel / 100, '#ff5a3c', '#ffb02e');
-  text(Math.round(F.fuel) + '%', 1242, 400, 14, '#fff', 'right', 800);
-  text('HULL', 1028, 430, 14, '#ffd9a0', 'left', 800);
-  meter(1084, 418, 118, 13, F.hull / 100, '#2e9e6b', '#3ce88a');
-  text(Math.round(F.hull) + '%', 1242, 430, 14, '#fff', 'right', 800);
-  text('MAIL ' + F.mail + ' · FLAPS ' + ['UP', 'T/O', 'FULL'][F.flaps]
-    + ' · GEAR ' + (F.gearDown ? 'DOWN' : 'UP'), 1028, 460, 14, '#fff', 'left', 800);
-  panel(1010, 488, 248, 84);
-  text('SCORE', 1028, 516, 13, '#ffd9a0', 'left', 800);
-  text(F.score.toLocaleString('en-US'), 1242, 522, 30, '#fff', 'right', 900);
-  const mm = String(Math.floor(F.elapsed / 60)).padStart(2, '0');
-  const ss = String(Math.floor(F.elapsed % 60)).padStart(2, '0');
-  text('TIME ' + mm + ':' + ss + ' · CHAIN ×' + F.chain, 1028, 544, 13,
-    '#cfe0ea', 'left', 700);
-  text('★ ' + F.medals + ' MEDALS · ' + F.credits.toLocaleString('en-US')
-    + ' CR · REFITS ' + F.refits + '/18', 1028, 564, 12, '#ffd9a0', 'left', 800);
-}
-function routeChips() {
-  const stops = ['✓ DUSTY GULCH', '✓ RED MESA', 'RIVER BEND',
-    'THE NARROWS', 'FORT LOMA'];
-  stops.forEach((stop, i) => {
-    const x = 330 + i * 132, active = i === 2;
-    rounded(x, 592, 124, 30, 15);
-    g.fillStyle = active ? 'rgba(138,77,8,.94)' : 'rgba(10,18,26,.87)';
-    g.fill();
-    g.strokeStyle = 'rgba(255,190,90,.55)'; g.lineWidth = 1.5; g.stroke();
-    text(stop, x + 62, 612, 12, '#ffffff', 'center', 800);
-  });
-}
-function gaugeStrip() {
-  panel(196, 630, 888, 82, 'rgba(12,14,18,.94)');
-  dial(292, 671, 34, 'RPM', 2150, 0, 3000, '×100');
-  dial(412, 671, 34, 'AIRSPEED', F.speed, 0, 180, 'KT');
-  dial(532, 671, 34, 'ALTIMETER', F.alt, 0, 1000, 'FT');
-  g.beginPath(); g.arc(652, 671, 34, 0, TAU);
-  g.fillStyle = '#57a8d8'; g.fill();
-  g.save();
-  g.beginPath(); g.arc(652, 671, 34, 0, TAU); g.clip();
-  g.translate(652, 671); g.rotate(F.bank * Math.PI / 180);
-  g.fillStyle = '#8a5a2e'; g.fillRect(-40, 2, 80, 40);
-  g.fillStyle = '#ffffff'; g.fillRect(-40, 0, 80, 3);
-  g.restore();
-  g.beginPath(); g.arc(652, 671, 34, 0, TAU);
-  g.strokeStyle = '#c98a3d'; g.lineWidth = 3; g.stroke();
-  text('ATTITUDE', 652, 700, 8, '#ffd9a0', 'center', 800);
-  dial(772, 671, 34, 'HEADING', F.heading, 0, 360, '°');
-  dial(892, 671, 34, 'VERT SPD', F.vspeed, -1000, 1000, 'FPM');
-  dial(1012, 671, 34, 'FUEL PRESS', F.fuel, 0, 100, '%');
-}
-function bannerBar() {
-  if (F.bannerT <= 0) return;
-  panel(386, 128, 508, 52, 'rgba(92,44,10,.94)');
-  text(F.banner, 640, 162, 24, '#ffe9c4', 'center', 900);
-}
-function controlsLine() {
-  text('WASD pitch/roll · SHIFT throttle · SPACE drop mail · F flaps'
-    + ' · G gear · C camera · R restart',
-    640, 716, 12, 'rgba(255,240,220,.92)', 'center', 700);
-}
-/* ---------------- scenes ---------------- */
-function flyScene() {
-  backdrop(F.offsetX * 0.06);
-  dustWall(880);
-  freightTrain(430, 592, 0.9);
-  ringGate(762 + F.offsetX * 0.2, 372 - F.offsetY * 0.2, 128,
-    'GATE ' + Math.min(8, F.ring + 1) + '/8 · 420 m');
-  const bob = Math.sin(F.clock * 2.2) * 5;
-  biplane(640 + F.offsetX, 448 - F.offsetY + bob, 1.02, F.bank);
-  panel(792, 486, 206, 34, 'rgba(20,70,44,.92)');
-  text('GATE 2 CLEAN ×8  +1,000', 895, 509, 15, '#b8ffd2', 'center', 900);
-  panel(830, 188, 152, 30);
-  text('⚠ DUST WALL 0:38', 906, 209, 13, '#ffb02e', 'center', 800);
-  compassStrip();
-  leftStack();
-  if (F.decision) decisionPanel();
-  rightStack();
-  bannerBar();
-  routeChips();
-  gaugeStrip();
-  controlsLine();
-  if (F.paused) {
-    panel(490, 320, 300, 80);
-    text('PAUSED — ESC TO FLY', 640, 368, 22, '#fff', 'center', 900);
-  }
-  if (F.over) {
-    panel(440, 300, 400, 110);
-    text(F.landed ? 'DOWN SAFE ON 27 ✓' : 'SORTIE OVER', 640, 346, 28,
-      '#ffb02e', 'center', 900);
-    text('SCORE ' + F.score.toLocaleString('en-US') + ' · R TO FLY AGAIN',
-      640, 382, 16, '#fff', 'center', 800);
-  }
-}
-function titleScene() {
-  backdrop(0);
-  dustWall(920);
-  freightTrain(330, 606, 1.0);
-  ringGate(880, 330, 104, 'GATE 1/8 · 420 m');
-  biplane(720, 492, 1.05, -8);
-  text('DUSTLINE', 64, 118, 76, '#ffffff', 'left', 900);
-  text('COURIER', 64, 188, 76, '#ffb02e', 'left', 900);
-  text('SOUTHWEST MAIL RUN — CANYON LEG 03', 68, 224, 19, '#ffe9c4', 'left', 800);
-  text('Thread 8 rings low, drop the mail, beat the dust wall,', 68, 258, 17,
-    '#ffffff', 'left', 700);
-  text('and put her down on runway 27 before the fuel does.', 68, 282, 17,
-    '#ffffff', 'left', 700);
-  const cards = [
-    ['9 SORTIES', '3 flown · leg 03 live'],
-    ['18 REFITS', '6 fitted · wing, prop, tanks'],
-    ['14 MEDALS', 'gold: low over Red Mesa'],
-    ['20 FEATS', 'chain ×8 · bullseye drift']
-  ];
-  cards.forEach((card, i) => {
-    const x = 64 + i * 196;
-    panel(x, 318, 184, 78);
-    text(card[0], x + 16, 350, 20, '#ffb02e', 'left', 900);
-    text(card[1], x + 16, 376, 12, '#cfe0ea', 'left', 700);
-  });
-  panel(64, 420, 360, 118);
-  text('✈ SORTIE 3 — CANYON LEG 03', 84, 452, 17, '#ffb02e', 'left', 900);
-  text('Gates 8 · mail 3 · wind 250° 14 KT gust 21', 84, 480, 14, '#fff', 'left', 700);
-  text('Dust wall ETA 0:38 after gate 2 — your call.', 84, 504, 14, '#fff', 'left', 700);
-  text('Bank 2,140 CR · refits 6/18 · medals 14', 84, 528, 14, '#ffd9a0', 'left', 800);
-  panel(1010, 40, 228, 150);
-  text('CAMPAIGN', 1028, 70, 15, '#ffb02e', 'left', 900);
-  const legs = ['✓ Dusty Gulch', '✓ Red Mesa', '▶ River Bend',
-    '· The Narrows', '· Fort Loma'];
-  legs.forEach((leg, i) =>
-    text(leg, 1028, 98 + i * 19, 14, '#ffffff', 'left', 700));
-  gaugeStrip();
-  text('ENTER / CLICK — FLY SORTIE 3 · WASD · SPACE mail · 1/2 dust-wall call',
-    640, 716, 13, 'rgba(255,240,220,.95)', 'center', 800);
-}
-function cockpitScene() {
-  backdrop(F.offsetX * 0.04);
-  dustWall(900);
-  ringGate(660, 300, 118, 'GATE 4/8 · 310 m');
-  freightTrain(360, 540, 0.8);
-  /* windshield frame + wing roots */
-  g.fillStyle = '#241407';
-  g.beginPath(); g.moveTo(0, 0); g.lineTo(210, 0); g.lineTo(90, 470);
-  g.lineTo(0, 560); g.closePath(); g.fill();
-  g.beginPath(); g.moveTo(W, 0); g.lineTo(1070, 0); g.lineTo(1190, 470);
-  g.lineTo(W, 560); g.closePath(); g.fill();
-  g.fillRect(0, 0, W, 34);
-  g.strokeStyle = '#5c3405'; g.lineWidth = 14;
-  g.beginPath(); g.moveTo(60, 560); g.lineTo(430, 430); g.stroke();
-  g.beginPath(); g.moveTo(1220, 560); g.lineTo(850, 430); g.stroke();
-  /* cowling + prop arc dead ahead */
-  g.beginPath(); g.ellipse(640, 556, 108, 42, 0, 0, TAU);
-  g.fillStyle = '#3a3f45'; g.fill();
-  g.strokeStyle = '#14161a'; g.lineWidth = 4; g.stroke();
-  g.beginPath(); g.ellipse(640, 540, 190, 30, 0, 0, TAU);
-  g.fillStyle = 'rgba(60,40,20,.28)'; g.fill();
-  text('N7DC', 640, 564, 20, '#ffd9a0', 'center', 900);
-  /* gunsight-style pitch ladder */
-  g.strokeStyle = 'rgba(120,255,190,.85)'; g.lineWidth = 3;
-  for (const dy of [-90, -45, 45, 90]) {
-    g.beginPath(); g.moveTo(560, 320 + dy); g.lineTo(620, 320 + dy); g.stroke();
-    g.beginPath(); g.moveTo(660, 320 + dy); g.lineTo(720, 320 + dy); g.stroke();
-    text(String(Math.abs(dy) / 9), 736, 326 + dy, 13, '#78ffbe', 'left', 800);
-  }
-  g.beginPath(); g.arc(640, 320, 26, 0, TAU); g.stroke();
-  g.beginPath(); g.moveTo(596, 320); g.lineTo(684, 320); g.stroke();
-  compassStrip();
-  panel(36, 60, 210, 150);
-  text('AIRSPEED', 54, 92, 13, '#ffd9a0', 'left', 800);
-  text(Math.round(F.speed) + ' KT', 54, 132, 38, '#fff', 'left', 900);
-  text('ALT ' + Math.round(F.alt) + ' FT', 54, 168, 20, '#fff', 'left', 900);
-  text('HDG ' + Math.round(F.heading) + '° · VS ' + Math.round(F.vspeed),
-    54, 196, 14, '#cfe0ea', 'left', 700);
-  panel(1034, 60, 210, 150);
-  text('✈ SORTIE 3/9', 1052, 92, 15, '#ffb02e', 'left', 900);
-  text('Gates ' + F.ring + '/8 · mail ' + F.mail, 1052, 122, 15, '#fff', 'left', 700);
-  text('Fuel ' + Math.round(F.fuel) + '% · hull ' + Math.round(F.hull) + '%',
-    1052, 148, 15, '#fff', 'left', 700);
-  text('⚠ DUST WALL 0:38', 1052, 178, 15, '#ff7a4a', 'left', 900);
-  text('1 PUSH ON · 2 DIVERT', 1052, 200, 13, '#ffe9c4', 'left', 800);
-  gaugeStrip();
-  controlsLine();
-}
-function debriefScene() {
-  backdrop(0);
-  /* runway 27 strip across the mesa */
-  g.beginPath();
-  g.moveTo(430, 720); g.lineTo(600, 470); g.lineTo(700, 470);
-  g.lineTo(900, 720); g.closePath();
-  g.fillStyle = '#3c3a38'; g.fill();
-  g.strokeStyle = '#f4ead2'; g.lineWidth = 4; g.setLineDash([26, 22]);
-  g.beginPath(); g.moveTo(650, 478); g.lineTo(668, 714); g.stroke();
-  g.setLineDash([]);
-  text('27', 652, 540, 40, '#ffffff', 'center', 900);
-  biplane(650, 600, 0.72, 0);
-  panel(56, 48, 520, 560);
-  text('DEBRIEF — SORTIE 3', 88, 102, 34, '#ffffff', 'left', 900);
-  text('DOWN SAFE ON RUNWAY 27 ✓', 88, 136, 19, '#3ce88a', 'left', 900);
-  const lines = [
-    ['Rings threaded', '8/8 · chain ×8', '+4,600'],
-    ['Mail delivered', '3/3 · bullseye drift', '+1,950'],
-    ['Dust-wall call', 'PUSH ON low', '+900'],
-    ['Low over Red Mesa', 'below 400 ft all leg', '+750'],
-    ['Landing', 'greased it, gear down', '+1,500'],
-    ['Hull saved', '92% · no canyon kisses', '+460']
-  ];
-  lines.forEach((line, i) => {
-    const y = 186 + i * 52;
-    text(line[0], 88, y, 18, '#ffffff', 'left', 800);
-    text(line[1], 88, y + 22, 13, '#cfe0ea', 'left', 700);
-    text(line[2], 544, y + 8, 19, '#ffb02e', 'right', 900);
-  });
-  g.strokeStyle = 'rgba(255,190,90,.6)'; g.lineWidth = 2;
-  g.beginPath(); g.moveTo(88, 512); g.lineTo(544, 512); g.stroke();
-  text('SCORE', 88, 552, 16, '#ffd9a0', 'left', 800);
-  text('14,610', 544, 560, 38, '#ffffff', 'right', 900);
-  text('★ MEDAL EARNED — DUSTLINE DAREDEVIL · 15/14', 88, 592, 15,
-    '#ffb02e', 'left', 900);
-  panel(880, 48, 344, 240);
-  text('CAMPAIGN', 908, 86, 17, '#ffb02e', 'left', 900);
-  const legs = ['✓ Dusty Gulch', '✓ Red Mesa', '✓ River Bend',
-    '▶ The Narrows — next', '· Fort Loma'];
-  legs.forEach((leg, i) =>
-    text(leg, 908, 120 + i * 26, 16, '#ffffff', 'left', 700));
-  text('Bank 2,140 CR → 3,040 CR · refits 6/18', 908, 262, 14, '#ffd9a0',
-    'left', 800);
-  panel(880, 308, 344, 130);
-  text('📻 MARA VOSS, TOWER', 908, 342, 14, '#ffb02e', 'left', 800);
-  text('"Knew you would push on,', 908, 372, 16, '#ffffff', 'left', 700);
-  text('courier. Kettle is on."', 908, 396, 16, '#ffffff', 'left', 700);
-  text('R — FLY SORTIE 4 · THE NARROWS', 640, 716, 13,
-    'rgba(255,240,220,.95)', 'center', 800);
-}
-/* ---------------- main loop ---------------- */
-const scenes = { cover: flyScene, title: titleScene,
-  cockpit: cockpitScene, debrief: debriefScene };
-let last = performance.now();
-function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000);
-  last = now;
-  if (!params.has('shot')) stepFlight(dt);
-  else F.clock += dt;   /* staged shot: hold the composed state */
-  g.clearRect(0, 0, W, H);
-  (scenes[shot] || flyScene)();
-  requestAnimationFrame(frame);
+function frame(ts){
+ const dt=Math.min(.05,(ts-(frame.p||ts))/1000);frame.p=ts;
+ if(SHOT==='cover'){S.decision=1;S.msgT=2}
+ else update(dt);
+ x.save();
+ if(S.shake>0){x.translate((Math.random()-.5)*S.shake,(Math.random()-.5)*S.shake);S.shake*=.8}
+ if(SHOT==='title')drawTitle();
+ else if(SHOT==='debrief'){S.landed=true;S.ring=8;S.dropped=3;drawDebrief()}
+ else if(SHOT==='cockpit'){S.cam=1;drawScene();drawHUD()}
+ else if(SHOT==='landing'){S.mode='land';S.ring=8;S.gear=true;S.decision=0;S.alt=148;S.speed=74;S.msg='FINAL — RUNWAY 27 · ON GLIDE PATH';S.msgT=2;drawScene();drawHUD()}
+ else{drawScene();drawHUD()}
+ x.restore();requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-</script>
-</body>
-</html>
+</script></body></html>
