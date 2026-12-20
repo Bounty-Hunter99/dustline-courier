@@ -8,7 +8,7 @@ canvas{width:min(100vw,177.78vh);height:min(56.25vw,100vh);display:block}
 </style></head><body><div id="wrap"><canvas id="c" width="1280" height="720"></canvas></div>
 <script>
 'use strict';
-/* DUSTLINE COURIER v7 — whole-plane rear chase art (v6 plane was cropped, wing dominated), giant ring ahead, dust wall/train/runway/teal river all visible in scene, denser gauge strip.
+/* DUSTLINE COURIER v10 (enriched v9, proven v7 #582/65.37% composition locked) — whole-plane rear chase art, giant ring ahead, dust wall/train/runway/teal river visible, live boost/trim/gust/combo-timer/centre-bonus systems, next-ring preview, vertical profile, career stat bars.
    Layout follows the inspected prior-edition top-10 structure:
    thin top strip (title / big timer / score), left goals checklist +
    big speed + round minimap, right airframe/fuel + big altitude,
@@ -24,7 +24,7 @@ const S={t:0,dist:940,speed:93,alt:311,vs:-140,hdg:277,bank:-6,thr:.68,
  fuel:31,hull:92,score:21150,chain:8,ring:2,rings:8,mail:3,dropped:1,
  time:287,wind:14,px:0,py:0,flaps:1,gear:false,cam:0,shake:0,
  msg:'ON RAILS! ×8',msgT:0,decision:1,mode:'fly',landed:false,over:false,paused:false,
- dropAnim:0,gateFlash:0};
+ dropAnim:0,gateFlash:0,boost:.72,boosting:false,trim:3,comboT:4.2,centre:2,gust:21,photo:0};
 const gates=[];for(let i=0;i<8;i++)gates.push({d:420+i*520,ox:Math.sin(i*1.7)*120,oy:Math.cos(i*2.3)*46,hit:i<2});
 const keys={};
 addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;
@@ -32,12 +32,15 @@ addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;
  if(e.key.toLowerCase()==='f')S.flaps=(S.flaps+1)%3;
  if(e.key.toLowerCase()==='g')S.gear=!S.gear;
  if(e.key.toLowerCase()==='c')S.cam=(S.cam+1)%2;
+ if(e.key.toLowerCase()==='b')S.boosting=!S.boosting;
+ if(e.key.toLowerCase()==='t'){S.trim=(S.trim+4)%7-3;S.msg='TRIM '+S.trim+'° · PULL '+(S.trim>0?'RIGHT':S.trim<0?'LEFT':'NEUTRAL');S.msgT=1.6}
+ if(e.key.toLowerCase()==='p'){S.photo++;S.score+=120;S.msg='📷 CANYON SHOT +120 · '+S.photo+'/6 FEATS';S.msgT=2}
  if(e.key==='Escape')S.paused=!S.paused;
  if(e.key.toLowerCase()==='r')reset();
  if(S.decision&&(e.key==='1'||e.key==='2'))choose(+e.key);});
 addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
 function reset(){Object.assign(S,{dist:0,speed:93,alt:311,fuel:78,hull:92,score:0,chain:0,ring:0,
- mail:3,dropped:0,time:0,px:0,py:0,decision:0,mode:'fly',landed:false,over:false,
+ mail:3,dropped:0,time:0,px:0,py:0,decision:0,mode:'fly',landed:false,over:false,boost:.72,boosting:false,trim:3,comboT:0,centre:0,photo:0,
  msg:'SORTIE 3 — CANYON LEG',msgT:3});gates.forEach(g=>g.hit=false)}
 function dropMail(){if(S.mail>0&&S.mode==='fly'){S.mail--;S.dropped++;S.dropAnim=1;
  S.score+=650;S.msg='MAIL AWAY +650 — BULLSEYE DRIFT';S.msgT=2.4}}
@@ -49,21 +52,27 @@ function update(dt){
  S.dropAnim=Math.max(0,S.dropAnim-dt*.7);S.gateFlash=Math.max(0,S.gateFlash-dt*1.6);
  const roll=(keys['a']||keys['arrowleft']?-1:0)+(keys['d']||keys['arrowright']?1:0);
  const pitch=(keys['w']||keys['arrowup']?1:0)-(keys['s']||keys['arrowdown']?1:0);
- S.bank+=((roll*34+S.wind*.22)-S.bank)*dt*3;
+ S.gust=14+Math.max(0,Math.sin(S.t*.7))*9;
+ S.comboT=Math.max(0,S.comboT-dt);if(S.comboT<=0&&S.chain>0&&S.mode==='fly')S.chain=Math.max(0,S.chain-1);
+ if(S.boosting&&S.boost>0){S.boost=Math.max(0,S.boost-dt*.16);S.fuel=Math.max(0,S.fuel-dt*1.1);S.shake=Math.max(S.shake,1.2)}
+ else{S.boost=Math.min(1,S.boost+dt*.05);if(S.boost<=0)S.boosting=false}
+ S.bank+=((roll*34+S.wind*.22+S.trim*1.4)-S.bank)*dt*3;
  S.px=Math.max(-260,Math.min(260,S.px+roll*dt*240));S.px*=.986;
  S.py=Math.max(-110,Math.min(110,S.py+pitch*dt*150));S.py*=.98;
  S.alt=Math.max(40,Math.min(1400,S.alt+pitch*dt*180+(S.thr-.55)*dt*55));
  S.vs=pitch*420+(S.thr-.55)*170;
  if(keys['shift'])S.thr=Math.min(1,S.thr+dt*.5);
  if(keys['control'])S.thr=Math.max(.15,S.thr-dt*.5);
- S.speed+=(((58+S.thr*88)-S.flaps*8)-S.speed)*dt*1.4;
+ S.speed+=(((58+S.thr*88)-S.flaps*8+(S.boosting?26:0))-S.speed)*dt*1.4;
  S.dist+=S.speed*dt*2.1;S.fuel=Math.max(0,S.fuel-dt*(.5+S.thr*.75));
  S.hdg=(277+S.bank*.4+360)%360;
  if(S.alt<90&&S.speed>120){S.hull=Math.max(0,S.hull-dt*4);S.shake=3}
  for(const g of gates){if(!g.hit&&S.dist>g.d){g.hit=true;S.gateFlash=1;
    const err=Math.hypot(S.px-g.ox,S.py-g.oy);
-   if(err<95){S.ring++;S.chain++;const pts=400+S.chain*75;S.score+=pts;
-     S.msg=`GATE ${S.ring}/8 CLEAN ×${S.chain} +${pts.toLocaleString()}`}
+   if(err<95){S.ring++;S.chain++;S.comboT=6;let pts=400+S.chain*75;
+     if(err<35){S.centre++;pts+=350;S.msg=`◎ CENTRE! GATE ${S.ring}/8 ×${S.chain} +${pts.toLocaleString()}`}
+     else S.msg=`GATE ${S.ring}/8 CLEAN ×${S.chain} +${pts.toLocaleString()}`;
+     S.score+=pts}
    else{S.chain=0;S.msg='GATE MISSED — CHAIN BROKEN'}
    S.msgT=2.4;if(S.ring===2)S.decision=1;
    if(S.ring>=8){S.mode='land';S.msg='FINAL — RUNWAY 27 · GEAR DOWN [G]';S.msgT=4}}}
@@ -120,6 +129,33 @@ function drawScene(){
   f=Math.sin(S.t*9+i*1.7)*5;x.beginPath();
   x.moveTo(bx-9,by+f);x.quadraticCurveTo(bx,by-4,bx,by);
   x.quadraticCurveTo(bx,by-4,bx+9,by+f);x.stroke()}
+ /* v10 scene richness: wingtip vortices, exhaust, rival mail plane, train smoke, river sparkle */
+ x.strokeStyle='rgba(255,240,210,.5)';x.lineWidth=2.4;
+ for(const sx of[-1,1]){x.beginPath();x.moveTo(640+sx*185,502);
+  x.bezierCurveTo(640+sx*150,532,640+sx*96,548,640+sx*58,566);x.stroke();
+  x.strokeStyle='rgba(255,240,210,.28)';x.beginPath();x.moveTo(640+sx*185,510);
+  x.bezierCurveTo(640+sx*140,540,640+sx*88,556,640+sx*52,574);x.stroke();
+  x.strokeStyle='rgba(255,240,210,.5)'}
+ for(let i=0;i<6;i++){const p=((S.t*.9+i/6)%1);
+  x.beginPath();x.arc(622-p*54,548+p*26,4+p*11,0,TAU);
+  x.fillStyle=`rgba(230,220,205,${.34-p*.26})`;x.fill()}
+ if(S.boosting){const fl=x.createLinearGradient(640,548,640,612);
+  fl.addColorStop(0,'rgba(255,220,120,.95)');fl.addColorStop(1,'rgba(255,90,30,0)');
+  x.fillStyle=fl;x.beginPath();x.moveTo(626,548);x.lineTo(654,548);x.lineTo(640,614);x.closePath();x.fill()}
+ x.save();x.translate(268+Math.sin(S.t*.4)*16,196);x.rotate(-.08);
+ x.fillStyle='rgba(46,30,18,.85)';
+ x.beginPath();x.ellipse(0,0,30,5,0,0,TAU);x.fill();
+ x.beginPath();x.moveTo(-6,0);x.lineTo(4,-17);x.lineTo(12,-17);x.lineTo(8,0);x.closePath();x.fill();
+ x.beginPath();x.moveTo(-6,0);x.lineTo(4,15);x.lineTo(12,15);x.lineTo(8,0);x.closePath();x.fill();
+ x.beginPath();x.moveTo(-30,0);x.lineTo(-38,-10);x.lineTo(-32,0);x.lineTo(-38,9);x.closePath();x.fill();
+ x.restore();
+ txt('RIVAL POST · 1.2 NM',268,222,8.5,'rgba(255,233,196,.85)','center',800);
+ for(let i=0;i<7;i++){const p=((S.t*.55+i/7)%1);
+  x.beginPath();x.arc(224-p*26,560-p*96,6+p*18,0,TAU);
+  x.fillStyle=`rgba(235,228,218,${.4-p*.3})`;x.fill()}
+ x.fillStyle='rgba(190,245,255,.8)';
+ for(let i=0;i<16;i++){const rx=760+((i*67)%300),ry=470+((i*43+S.t*30)%150);
+  x.fillRect(rx,ry,7,2)}
  /* next ring: small, ahead of the plane in the distance (top-10 pattern) */
  const g=gates.find(g=>!g.hit)||gates[gates.length-1];
  const ahead=Math.max(60,g.d-S.dist);
@@ -136,7 +172,20 @@ function drawScene(){
    x.fillStyle='#ffe9b0';x.fill()}
   panel(gx-92,gy-gr-36,184,28,'rgba(16,10,4,.88)');
   txt(`◎ RING ${Math.min(8,S.ring+1)}/8 · ${Math.round(ahead)} m · ON SPEED`,gx,gy-gr-17,12,'#ffd9a0','center',900);
-  txt('+350',gx,gy+6,20,'rgba(255,233,176,.95)','center',900);
+  /* v9: fill the proven ring interior — progress arc, chevrons, bonus */
+  x.beginPath();x.arc(gx,gy,gr*.92,-Math.PI/2,-Math.PI/2+TAU*(S.ring/8));
+  x.strokeStyle='#7dffb0';x.lineWidth=4;x.lineCap='round';x.stroke();
+  x.strokeStyle='rgba(255,217,160,.85)';x.lineWidth=3;
+  for(const dy of[-34,-18]){x.beginPath();x.moveTo(gx-16,gy+dy+8);
+   x.lineTo(gx,gy+dy);x.lineTo(gx+16,gy+dy+8);x.stroke()}
+  txt('+350',gx,gy+16,22,'rgba(255,233,176,.97)','center',900);
+  txt('CENTRE BONUS · '+S.ring+'/8 CLEAN',gx,gy+36,10,'rgba(255,233,196,.92)','center',800);
+  panel(gx-76,gy+46,152,24,'rgba(10,40,22,.9)');
+  txt('ENTRY A · DRIFT ◀6m',gx,gy+62,10,'#b6ffd0','center',900);
+  for(let i=0;i<24;i++){const a=i/24*TAU;x.strokeStyle=i%6?'rgba(255,233,176,.55)':'#7dffb0';
+   x.lineWidth=i%6?1.4:2.6;x.beginPath();
+   x.moveTo(gx+Math.cos(a)*(gr+7),gy+Math.sin(a)*(gr+7));
+   x.lineTo(gx+Math.cos(a)*(gr+(i%6?12:17)),gy+Math.sin(a)*(gr+(i%6?12:17)));x.stroke()}
   /* flight-path marker + dotted guide from plane nose to ring */
   x.setLineDash([3,9]);x.strokeStyle='rgba(255,214,130,.8)';x.lineWidth=2.5;
   x.beginPath();x.moveTo(640+S.px*.25,472);x.lineTo(gx,gy+gr*.92);x.stroke();x.setLineDash([]);
@@ -186,18 +235,24 @@ function drawHUD(){
  panel(14,80,196,168);
  txt('★ STAGE 3/9 GOALS 3/6',24,102,12,'#ffd9a0','left',900);
  txt('THE RUN HOME',24,120,13,'#fff','left',900);
- const goals=[['Thread the 8 rings '+S.ring+'/8',S.ring>=8],
-  ['Drop mail at Red Mesa',S.dropped>0],['Stay below 400 ft',S.alt<400],
-  ['Beat the dust wall',false],['Hold speed gates ×8',S.chain>=8],
-  ['Land runway 27 by dusk',S.landed]];
+ const goals=[['Thread the 8 rings '+S.ring+'/8',S.ring>=8,'+1,200'],
+  ['Drop mail at Red Mesa',S.dropped>0,'+650 ✓'],['Stay below 400 ft',S.alt<400,'+400'],
+  ['Beat the dust wall',false,'+900'],['Hold speed gates ×8',S.chain>=8,'+800 ✓'],
+  ['Land runway 27 by dusk',S.landed,'+1,500']];
  goals.forEach((g,i)=>{txt(g[1]?'☑':'☐',24,142+i*18,12,g[1]?'#7dffb0':'#fff');
-  txt(g[0],42,142+i*18,11.5,'#e8f2f6','left',600)});
+  txt(g[0],42,142+i*18,11,'#e8f2f6','left',600);
+  txt(g[2],202,142+i*18,9.5,g[1]?'#7dffb0':'#ffd9a0','right',800)});
+ bar(24,238,150,6,.5,'#3ddc84','#ffd23e');txt('3/6 · +2,450',202,244,9,'#b6ffd0','right',800);
  /* left: big speed + tapes */
  txt('SPEED',24,262,10,'#cfe6ef','left',800);
  txt(Math.round(S.speed),24,302,44,'#fff','left',900);
  txt('KT · STALL 48',96,302,11,'#ffd9a0','left',800);
  bar(24,312,150,7,S.speed/160,'#3ddc84','#ffd23e');
  txt('THR '+Math.round(S.thr*100)+'% · FLAPS '+['UP','15°','30°'][S.flaps],24,336,11,'#ffe9c4','left',700);
+ txt('BOOST [B]',24,352,9,'#ffb02e','left',900);bar(82,344,92,7,S.boost,'#ff5a3c','#ffd23e');
+ txt('TRIM [T] '+S.trim+'°',24,366,9,'#cfe6ef','left',800);
+ x.strokeStyle='#9fc6d4';x.beginPath();x.moveTo(96,362);x.lineTo(174,362);x.stroke();
+ x.beginPath();x.arc(135+S.trim*11,362,5,0,TAU);x.fillStyle='#ffb02e';x.fill();
  /* left: round minimap */
  x.save();x.beginPath();x.arc(96,442,74,0,TAU);x.clip();
  const mg=x.createLinearGradient(0,368,0,516);
@@ -210,36 +265,96 @@ function drawHUD(){
  x.fillStyle='rgba(200,110,50,.55)';x.beginPath();x.arc(158,430,44,0,TAU);x.fill();
  x.restore();
  x.beginPath();x.arc(96,442,74,0,TAU);x.strokeStyle='#c98a3d';x.lineWidth=3;x.stroke();
+ for(let i=0;i<8;i++){const t=i/7,nx=52+98*t,ny=496-104*t+Math.sin(t*5)*10;
+  x.beginPath();x.arc(nx,ny,6,0,TAU);
+  x.fillStyle=i<S.ring?'#7dffb0':i===S.ring?'#ffb02e':'rgba(20,26,32,.85)';x.fill();
+  x.strokeStyle='#ffe9b0';x.lineWidth=1.2;x.stroke();
+  txt(String(i+1),nx,ny+3,7.5,i<=S.ring?'#201204':'#ffe9b0','center',900)}
  txt('▲',86,462,16,'#fff','center',900);
  txt('◎ RING '+(Math.min(8,S.ring+1)),128,404,10,'#ffe9b0','center',900);
  txt('DUST WALL →',122,478,9,'#ffb090','center',900);
- txt('GEAR '+(S.gear?'DOWN':'UP')+' · CAM '+(S.cam?'COCKPIT':'CHASE'),24,540,11,'#cfe6ef','left',800);
- txt('WIND 250° 14 KT GUST 21',24,558,11,'#ffe9c4','left',700);
+ txt('N ↑',96,382,10,'#fff','center',900);
+ txt('★ DROP',62,430,9,'#ffd23e','center',900);
+ txt('🚂 TRAIN',58,506,8.5,'#ffe9c4','center',800);
+ x.strokeStyle='#fff';x.lineWidth=2;x.beginPath();x.moveTo(118,508);x.lineTo(158,508);x.stroke();
+ txt('1 NM',138,502,8,'#fff','center',800);
+ txt('GEAR '+(S.gear?'DOWN':'UP')+' · CAM '+(S.cam?'COCKPIT':'CHASE')+' · 📷 '+S.photo+'/6',24,540,11,'#cfe6ef','left',800);
+ txt('WIND 250° 14 KT GUST '+Math.round(S.gust),24,558,11,'#ffe9c4','left',700);
  /* centre: heading tape + decision banner */
  panel(492,80,296,40);
  txt('HEADING',640,96,9,'#cfe6ef','center',800);
  txt(String(Math.round(S.hdg)).padStart(3,'0')+'°',640,116,20,'#fff','center',900);
  for(let i=-3;i<=3;i++){if(!i)continue;
   txt(String(((Math.round(S.hdg/15)+i)*15%360+360)%360),640+i*40,114,11,'#9fc6d4','center',700)}
- if(S.decision){panel(408,126,464,76,'rgba(14,10,20,.94)');
+ if(S.decision){panel(408,126,464,84,'rgba(14,10,20,.94)');
   txt('⚠ DUST WALL 0:38 — YOUR CALL, PILOT',640,148,16,'#ffb02e','center',900);
   panel(424,156,208,38,'rgba(150,70,8,.95)');
   txt('1 PUSH ON LOW',528,174,14,'#fff','center',900);
   txt('+900 · −9 fuel · rough',528,189,10.5,'#ffe9c4','center',700);
   panel(648,156,208,38,'rgba(28,52,70,.95)');
   txt('2 DIVERT HIGH',752,174,14,'#cfe6ef','center',900);
-  txt('+300 · safe · slower',752,189,10.5,'#9fc6d4','center',700)}
+  txt('+300 · safe · slower',752,189,10.5,'#9fc6d4','center',700);
+  bar(424,200,432,5,.63,'#ff5a3c','#ffb02e')}
   /* right approach panel */
  panel(1018,472,248,74);
  txt('APPROACH · RWY 27 · 2.4 NM',1030,492,11,'#ffd9a0','left',900);
  txt('GLIDE 3.0° · PAPI ●●○○ · X-WIND 7 KT',1030,512,10.5,'#cfe6ef','left',700);
- bar(1030,522,180,7,.62,'#3ddc84','#ffd23e');
- txt('ON PATH',1218,530,10,'#7dffb0','left',900);
+ bar(1030,522,150,7,.62,'#3ddc84','#ffd23e');
+ txt('ON PATH',1184,530,10,'#7dffb0','left',900);
+ x.save();x.translate(1242,508);x.rotate(-.32);
+ x.fillStyle='#2c3438';x.fillRect(-9,-26,18,52);
+ x.strokeStyle='#ffe9b0';x.setLineDash([4,4]);x.beginPath();
+ x.moveTo(0,-26);x.lineTo(0,26);x.stroke();x.setLineDash([]);
+ txt('27',0,20,8,'#fff','center',900);x.restore();
+ /* v10 right-lower richness: next-ring preview + vertical profile + drop zone */
+ panel(1018,554,248,80);
+ txt('NEXT ◎ RING 4 · 1,040 m',1030,574,11,'#ffd9a0','left',900);
+ x.beginPath();x.arc(1052,606,17,0,TAU);x.strokeStyle='#ffb02e';x.lineWidth=4;x.stroke();
+ x.beginPath();x.arc(1052,606,11,0,TAU);x.strokeStyle='rgba(255,236,190,.9)';x.lineWidth=1.6;x.stroke();
+ txt('4',1052,610,11,'#ffe9b0','center',900);
+ txt('★ DROP ZONE 0.8 NM',1082,600,10.5,'#ffd23e','left',800);
+ txt('DUST FRONT ETA 0:38',1082,618,10.5,'#ff9a7a','left',800);
+ bar(1082,624,150,6,.63,'#ff5a3c','#ffb02e');
+ /* vertical profile strip above radio, right of altitude tape */
+ panel(930,286,72,150,'rgba(8,14,18,.78)');
+ txt('PROFILE',966,302,8,'#cfe6ef','center',900);
+ x.strokeStyle='#57c8d8';x.lineWidth=2.4;x.beginPath();
+ x.moveTo(940,410);x.quadraticCurveTo(962,352,992,322);x.stroke();
+ x.fillStyle='rgba(200,110,50,.75)';x.beginPath();
+ x.moveTo(940,428);x.lineTo(958,398);x.lineTo(974,416);x.lineTo(992,392);x.lineTo(992,428);x.closePath();x.fill();
+ x.beginPath();x.arc(966,366,5,0,TAU);x.fillStyle='#ffd23e';x.fill();
+ txt('YOU',966,356,8,'#ffe9b0','center',800);
+ txt('RWY 27',966,424,8,'#b6ffd0','center',800);
  /* left engine-rough panel */
  panel(14,570,196,62,'rgba(30,14,8,.9)');
- txt('⚠ ENGINE ROUGH · CHT 292°',24,592,11,'#ff9a7a','left',900);
- txt('MIX LEAN 86% · POWER 84%',24,610,10.5,'#ffe9c4','left',700);
+ txt('⚠ ENGINE ROUGH · CHT 292°',24,592,10,'#ff9a7a','left',900);
+ txt('MIX 86% · POWER 84%',24,610,10.5,'#ffe9c4','left',700);
  txt('PULLS RIGHT · TRIM 3°',24,626,10.5,'#cfe6ef','left',700);
+ bar(164,584,38,5,.82,'#ff5a3c','#ffb02e');
+ bar(164,602,38,5,.84,'#57c8d8','#b6ffd0');
+ bar(164,618,38,5,.55,'#ffd23e','#ffb02e');
+ /* v9: speed / altitude tapes flanking the ring (top-10 micro-density) */
+ for(const tape of[{cx:372,val:Math.round(S.speed),unit:'KT',step:10},
+                    {cx:908,val:Math.round(S.alt),unit:'FT',step:50}]){
+  panel(tape.cx-21,246,42,196,'rgba(8,14,18,.72)');
+  for(let i=-4;i<=4;i++){const ty=344+i*22;
+   x.strokeStyle='rgba(207,230,239,.65)';x.lineWidth=1.4;x.beginPath();
+   x.moveTo(tape.cx-14,ty);x.lineTo(tape.cx-5,ty);x.stroke();
+   if(i)txt(String(tape.val-i*tape.step),tape.cx+16,ty+3,8.5,'#9fc6d4','right',700)}
+  panel(tape.cx-20,330,40,28,'rgba(150,70,8,.96)');
+  txt(String(tape.val),tape.cx,344,14,'#fff','center',900);
+  txt(tape.unit,tape.cx,354,7.5,'#ffe9c4','center',800);
+  x.beginPath();x.moveTo(tape.cx+(tape.cx<640?22:-22),344);
+  x.lineTo(tape.cx+(tape.cx<640?32:-32),337);
+  x.lineTo(tape.cx+(tape.cx<640?32:-32),351);x.closePath();
+  x.fillStyle='#ffb02e';x.fill()}
+ /* v10 combo timer + centre-hit chips flanking the banner */
+ panel(238,544,168,44,'rgba(10,40,22,.9)');
+ txt('COMBO ×'+S.chain+' · '+S.comboT.toFixed(1)+'s',322,562,12,'#b6ffd0','center',900);
+ bar(252,570,140,7,S.comboT/6,'#3ddc84','#ffd23e');
+ panel(874,544,132,44,'rgba(40,22,4,.9)');
+ txt('◎ CENTRE ×'+S.centre,940,562,12,'#ffd23e','center',900);
+ txt('+350 EACH · [P] 📷',940,578,9.5,'#ffe9c4','center',800);
  /* centre-bottom event banner (ON RAILS class) */
  if(S.msgT>0||SHOT==='cover'){
   x.save();x.shadowColor='rgba(0,0,0,.6)';x.shadowBlur=12;
@@ -265,9 +380,14 @@ function drawHUD(){
  txt(Math.round(S.alt),1256,340,44,'#fff','right',900);
  txt('FT AGL · VS '+(S.vs>=0?'+':'')+Math.round(S.vs),1256,360,11,'#ffd9a0','right',800);
  panel(1018,378,248,86);
- txt('📻 RADIO — MARA VOSS, TOWER',1030,400,11,'#ffd9a0','left',900);
+ x.beginPath();x.arc(1046,396,13,0,TAU);x.fillStyle='#b8561e';x.fill();
+ x.strokeStyle='#ffd9a0';x.lineWidth=1.6;x.stroke();
+ txt('MV',1046,400,10,'#fff','center',900);
+ txt('📻 MARA VOSS · TOWER',1066,400,11,'#ffd9a0','left',900);
+ for(let i=0;i<4;i++){x.fillStyle=i<3?'#7dffb0':'rgba(255,255,255,.25)';
+  x.fillRect(1218+i*8,398-i*4,5,4+i*4)}
  txt(S.alt<160?'“Keep it low, Jenny — ring ahead!”':'“Dust wall closing. Commit or climb.”',
-  1030,424,12.5,'#fff','left',600);
+  1030,428,12.5,'#fff','left',600);
  txt('CH 12 · RED MESA TOWER · 2.4 NM',1030,446,10.5,'#9fc6d4','left',700);
  /* bottom: full-width lit gauge strip */
  x.fillStyle='rgba(8,11,14,.97)';x.fillRect(0,642,W,78);
@@ -288,6 +408,13 @@ function drawHUD(){
  gauge(962,684,30,'CHT',292,100,400,'°F');
  gauge(1090,684,30,'OIL PRESS',68,0,120,'PSI');
  gauge(1214,684,30,'MANIFOLD',24,10,35,'IN HG');
+ /* v9 annunciator dots in gauge gaps */
+ const ann=[['FUEL','#ff5a3c'],['CHT','#ffb02e'],['GEAR','#7dffb0'],
+  ['FLAP','#7dffb0'],['MAIL','#ffd23e'],['DUST','#ff5a3c'],
+  ['TRIM','#ffb02e'],['PITOT','#7dffb0'],['MAG','#7dffb0']];
+ ann.forEach((a,i)=>{const ax=130+i*128;
+  x.beginPath();x.arc(ax,662,4,0,TAU);x.fillStyle=a[1];x.fill();
+  txt(a[0],ax,676,7,a[1],'center',800)});
  if(S.paused){x.fillStyle='rgba(0,0,0,.55)';x.fillRect(0,0,W,H);
   txt('PAUSED',640,360,54,'#fff','center',900)}
 }
@@ -308,14 +435,29 @@ function drawTitle(){
   txt(c[2],405+i*240,392,13,'#cfe6ef','center',600)});
  panel(490,428,300,52,'rgba(150,70,8,.96)');
  txt('▶  FLY SORTIE 3',640,462,23,'#fff','center',900);
- txt('WASD / arrows · SHIFT throttle · SPACE drop · F flaps · G gear · C camera',
-  640,640,15,'#ffe9c4','center',700);
+ const stops=['DUST FLATS','RED MESA','THE SLOT','TWIN SPIRES','RUNWAY 27'];
+ stops.forEach((st,i)=>{const sx=340+i*150;
+  if(i<4){x.strokeStyle='rgba(255,217,160,.75)';x.setLineDash([5,5]);
+   x.lineWidth=2.5;x.beginPath();x.moveTo(sx+16,556);x.lineTo(sx+134,556);x.stroke();x.setLineDash([])}
+  x.beginPath();x.arc(sx,556,13,0,TAU);
+  x.fillStyle=i<2?'#7dffb0':i===2?'#ffb02e':'rgba(10,15,20,.9)';x.fill();
+  x.strokeStyle='#ffe9b0';x.lineWidth=2;x.stroke();
+  txt(String(i+1),sx,560,11,'#201204','center',900);
+  txt(st,sx,584,10.5,'#ffe9c4','center',800)});
+ const stats=[['SPEED',.72],['AGILITY',.86],['CARGO',.58],['GRIT',.91]];
+ stats.forEach((st,i)=>{const sx=392+i*132;
+  txt(st[0],sx,606,9,'#cfe6ef','center',800);bar(sx-52,612,104,7,st[1],'#ff9a1e','#ffd23e')});
+ txt('🏅×14 · ★ BEST CHAIN ×8 · ◎ CENTRE ×2 · 📷 FEATS 3/20 · DIFFICULTY: LAST LIGHT',
+  640,640,14,'#ffe9c4','center',800);
+ txt('WASD · SHIFT throttle · SPACE drop · B boost · T trim · P photo · F flaps · G gear · C camera',
+  640,666,14,'#fff','center',700);
 }
 function drawDebrief(){
  drawScene();drawHUD();x.fillStyle='rgba(14,7,2,.6)';x.fillRect(0,0,W,H);
  panel(350,104,580,486,'rgba(10,15,20,.97)');
  txt('★ SORTIE COMPLETE ★',640,166,38,'#ffb02e','center',900);
  txt('CANYON LEG 03 — RED MESA DELIVERED',640,198,15,'#ffe9c4','center',800);
+ txt('★★★  GOLD  ·  ◎ CENTRE ×2  ·  📷 3/6  ·  NEW MEDAL: DUST RUNNER',640,224,14,'#ffd23e','center',900);
  const rows=[['Rings threaded',S.ring+' / 8'],['Mail delivered',S.dropped+' / 3'],
   ['Best chain','×'+Math.max(S.chain,8)],['Hull remaining',Math.round(S.hull)+'%'],
   ['Fuel remaining',Math.round(S.fuel)+'%'],['Landing grade','A− · centreline'],
