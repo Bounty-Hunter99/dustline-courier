@@ -8,7 +8,7 @@ canvas{width:min(100vw,177.78vh);height:min(56.25vw,100vh);display:block}
 </style></head><body><div id="wrap"><canvas id="c" width="1280" height="720"></canvas></div>
 <script>
 'use strict';
-/* DUSTLINE COURIER v6 — banked chase art, dust wall/train/ring in scene, denser HUD.
+/* DUSTLINE COURIER v7 — whole-plane rear chase art (v6 plane was cropped, wing dominated), giant ring ahead, dust wall/train/runway/teal river all visible in scene, denser gauge strip.
    Layout follows the inspected prior-edition top-10 structure:
    thin top strip (title / big timer / score), left goals checklist +
    big speed + round minimap, right airframe/fuel + big altitude,
@@ -124,7 +124,7 @@ function drawScene(){
  const g=gates.find(g=>!g.hit)||gates[gates.length-1];
  const ahead=Math.max(60,g.d-S.dist);
  const sc=Math.max(.34,Math.min(1.05,430/ahead));
- const gx=712+g.ox*.35-S.px*.5,gy=368+g.oy*.35-S.py*.45,gr=54*sc;
+ const gx=640+g.ox*.35-S.px*.5,gy=350+g.oy*.35-S.py*.45,gr=Math.max(46,Math.min(98,52000/ahead));
  if(S.mode!=='land'&&SHOT!=='title'&&SHOT!=='debrief'){
   x.save();x.shadowColor='#ff9a1e';x.shadowBlur=26+S.gateFlash*40;
   x.beginPath();x.arc(gx,gy,gr,0,TAU);x.strokeStyle='#ffb02e';
@@ -134,20 +134,21 @@ function drawScene(){
   for(let i=0;i<12;i++){const a=i/12*TAU+S.t*.8;x.beginPath();
    x.arc(gx+Math.cos(a)*gr,gy+Math.sin(a)*gr,3,0,TAU);
    x.fillStyle='#ffe9b0';x.fill()}
-  panel(gx-76,gy+gr+10,152,28,'rgba(16,10,4,.85)');
-  txt(`TARGET RING ${Math.min(8,S.ring+1)}/8 · ${Math.round(ahead)} m`,gx,gy+gr+29,12,'#ffd9a0','center',900);
+  panel(gx-92,gy-gr-36,184,28,'rgba(16,10,4,.88)');
+  txt(`◎ RING ${Math.min(8,S.ring+1)}/8 · ${Math.round(ahead)} m · ON SPEED`,gx,gy-gr-17,12,'#ffd9a0','center',900);
+  txt('+350',gx,gy+6,20,'rgba(255,233,176,.95)','center',900);
   /* flight-path marker + dotted guide from plane nose to ring */
   x.setLineDash([3,9]);x.strokeStyle='rgba(255,214,130,.8)';x.lineWidth=2.5;
-  x.beginPath();x.moveTo(548+S.px*.25,468);x.lineTo(gx-gr*.5,gy+gr*.5);x.stroke();x.setLineDash([]);
+  x.beginPath();x.moveTo(640+S.px*.25,472);x.lineTo(gx,gy+gr*.92);x.stroke();x.setLineDash([]);
  }else if(S.mode==='land'){ /* approach lights to the mesa runway in the art */
   x.setLineDash([4,10]);x.strokeStyle='rgba(125,255,176,.85)';x.lineWidth=3;
-  x.beginPath();x.moveTo(560,470);x.quadraticCurveTo(600,410,572,356);x.stroke();x.setLineDash([]);
-  for(let i=0;i<6;i++){const t=i/5,lx=560+(572-560)*t+Math.sin(t*2)*18,ly=470-114*t;
+  x.beginPath();x.moveTo(640,472);x.quadraticCurveTo(600,360,548,252);x.stroke();x.setLineDash([]);
+  for(let i=0;i<6;i++){const t=i/5,lx=640+(548-640)*t+Math.sin(t*2)*14,ly=472-220*t;
    for(const off of[-26*(1-t)-8,26*(1-t)+8]){x.beginPath();x.arc(lx+off,ly,4-2*t,0,TAU);
     x.fillStyle='#7dffb0';x.shadowColor='#7dffb0';x.shadowBlur=10;x.fill();x.shadowBlur=0}}
-  x.strokeStyle='#ffe9b0';x.lineWidth=2.5;x.strokeRect(512,338,122,20);
-  panel(428,300,290,30,'rgba(10,40,22,.92)');
-  txt('RUNWAY 27 · PAPI ●●○○ · GEAR '+(S.gear?'DOWN ✓':'UP [G]'),573,320,13,'#b6ffd0','center',900);}
+  x.strokeStyle='#ffe9b0';x.lineWidth=2.5;x.strokeRect(498,226,104,16);
+  panel(405,188,290,30,'rgba(10,40,22,.92)');
+  txt('RUNWAY 27 · PAPI ●●○○ · GEAR '+(S.gear?'DOWN ✓':'UP [G]'),550,208,13,'#b6ffd0','center',900);}
  /* mail sack falling with parachute after a drop */
  if(S.dropAnim>0){const p=1-S.dropAnim,mx=640+S.px*.25,my=470+p*130;
   x.beginPath();x.arc(mx,my-22,20,Math.PI,TAU);x.fillStyle='#e8e0cc';x.fill();
@@ -220,24 +221,15 @@ function drawHUD(){
  txt(String(Math.round(S.hdg)).padStart(3,'0')+'°',640,116,20,'#fff','center',900);
  for(let i=-3;i<=3;i++){if(!i)continue;
   txt(String(((Math.round(S.hdg/15)+i)*15%360+360)%360),640+i*40,114,11,'#9fc6d4','center',700)}
- if(S.decision){panel(408,128,464,86,'rgba(14,10,20,.94)');
-  txt('⚠ DUST WALL 0:38 — YOUR CALL, PILOT',640,152,16,'#ffb02e','center',900);
-  panel(424,162,208,38,'rgba(150,70,8,.95)');
-  txt('1 PUSH ON LOW',528,180,14,'#fff','center',900);
-  txt('+900 · −9 fuel · rough',528,195,10.5,'#ffe9c4','center',700);
-  panel(648,162,208,38,'rgba(28,52,70,.95)');
-  txt('2 DIVERT HIGH',752,180,14,'#cfe6ef','center',900);
-  txt('+300 · safe · slower',752,195,10.5,'#9fc6d4','center',700)}
- /* route progress: 5 stops, current highlighted */
- panel(452,222,376,34,'rgba(8,14,18,.82)');
- const stops=['DUST','RING 3','RED MESA','DUST WALL','RWY 27'];
- stops.forEach((st,i)=>{const sx=492+i*74;
-  x.beginPath();x.arc(sx,236,6,0,TAU);
-  x.fillStyle=i<2?'#3ddc84':i===2?'#ffd23e':'rgba(255,255,255,.35)';x.fill();
-  if(i<4){x.strokeStyle='rgba(255,217,160,.7)';x.lineWidth=2;
-   x.beginPath();x.moveTo(sx+8,236);x.lineTo(sx+66,236);x.stroke()}
-  txt(st,sx,252,8.5,i===2?'#ffd23e':'#cfe6ef','center',800)});
- /* right approach panel */
+ if(S.decision){panel(408,126,464,76,'rgba(14,10,20,.94)');
+  txt('⚠ DUST WALL 0:38 — YOUR CALL, PILOT',640,148,16,'#ffb02e','center',900);
+  panel(424,156,208,38,'rgba(150,70,8,.95)');
+  txt('1 PUSH ON LOW',528,174,14,'#fff','center',900);
+  txt('+900 · −9 fuel · rough',528,189,10.5,'#ffe9c4','center',700);
+  panel(648,156,208,38,'rgba(28,52,70,.95)');
+  txt('2 DIVERT HIGH',752,174,14,'#cfe6ef','center',900);
+  txt('+300 · safe · slower',752,189,10.5,'#9fc6d4','center',700)}
+  /* right approach panel */
  panel(1018,472,248,74);
  txt('APPROACH · RWY 27 · 2.4 NM',1030,492,11,'#ffd9a0','left',900);
  txt('GLIDE 3.0° · PAPI ●●○○ · X-WIND 7 KT',1030,512,10.5,'#cfe6ef','left',700);
@@ -251,8 +243,8 @@ function drawHUD(){
  /* centre-bottom event banner (ON RAILS class) */
  if(S.msgT>0||SHOT==='cover'){
   x.save();x.shadowColor='rgba(0,0,0,.6)';x.shadowBlur=12;
-  txt(S.msg,640,612,34,'#ffd23e','center',900);x.restore();
-  txt('CLEAN TURN · GATE 2 +1,000',640,632,12,'#ffe9c4','center',800)}
+  txt(S.msg,640,618,32,'#ffd23e','center',900);x.restore();
+  txt('CLEAN TURN · GATE 2 +1,000',640,636,11,'#ffe9c4','center',800)}
  /* right: airframe / fuel / systems */
  panel(1066,80,200,196);
  txt('AIRFRAME',1078,102,11,'#ffd9a0','left',900);
@@ -280,23 +272,22 @@ function drawHUD(){
  /* bottom: full-width lit gauge strip */
  x.fillStyle='rgba(8,11,14,.97)';x.fillRect(0,642,W,78);
  x.fillStyle='#c98a3d';x.fillRect(0,642,W,2);
- gauge(92,684,32,'RPM',S.thr*24,0,28,'×100');
- gauge(232,684,32,'AIRSPEED',S.speed,0,180,'KT');
- gauge(372,684,32,'ALTIMETER',S.alt,0,1500,'FT');
- x.save();x.beginPath();x.arc(512,684,34,0,TAU);x.clip();
- x.fillStyle='#57a8d8';x.fillRect(478,650,68,34);
- x.fillStyle='#8a5a2a';x.fillRect(478,684,68,34);
+ gauge(66,684,30,'RPM',S.thr*24,0,28,'×100');
+ gauge(194,684,30,'AIRSPEED',S.speed,0,180,'KT');
+ gauge(322,684,30,'ALTIMETER',S.alt,0,1500,'FT');
+ x.save();x.beginPath();x.arc(450,684,32,0,TAU);x.clip();
+ x.fillStyle='#57a8d8';x.fillRect(418,652,64,32);
+ x.fillStyle='#8a5a2a';x.fillRect(418,684,64,32);
  x.strokeStyle='#fff';x.lineWidth=2.5;x.beginPath();
- x.moveTo(482,684);x.lineTo(542,684);x.stroke();x.restore();
- x.beginPath();x.arc(512,684,34,0,TAU);x.strokeStyle='#8a5a20';x.lineWidth=2.5;x.stroke();
- txt('ATTITUDE',512,712,7.5,'#ffd9a0','center',800);
- gauge(652,684,32,'HEADING',S.hdg,0,360,'°');
- gauge(792,684,32,'VERT SPD',S.vs,-1000,1000,'FPM');
- gauge(932,684,32,'FUEL PRESS',S.fuel,0,100,'%');
- gauge(1072,684,32,'CHT',292,100,400,'°F');
- txt('WASD pitch/roll · SHIFT throttle',1188,676,10,'rgba(255,255,255,.75)','center',700);
- txt('SPACE drop · F flaps · G gear',1188,692,10,'rgba(255,255,255,.75)','center',700);
- txt('C camera · R restart',1188,708,10,'rgba(255,255,255,.75)','center',700);
+ x.moveTo(422,684);x.lineTo(478,684);x.stroke();x.restore();
+ x.beginPath();x.arc(450,684,32,0,TAU);x.strokeStyle='#8a5a20';x.lineWidth=2.5;x.stroke();
+ txt('ATTITUDE',450,712,7.5,'#ffd9a0','center',800);
+ gauge(578,684,30,'HEADING',S.hdg,0,360,'°');
+ gauge(706,684,30,'VERT SPD',S.vs,-1000,1000,'FPM');
+ gauge(834,684,30,'FUEL PRESS',S.fuel,0,100,'%');
+ gauge(962,684,30,'CHT',292,100,400,'°F');
+ gauge(1090,684,30,'OIL PRESS',68,0,120,'PSI');
+ gauge(1214,684,30,'MANIFOLD',24,10,35,'IN HG');
  if(S.paused){x.fillStyle='rgba(0,0,0,.55)';x.fillRect(0,0,W,H);
   txt('PAUSED',640,360,54,'#fff','center',900)}
 }
@@ -311,14 +302,14 @@ function drawTitle(){
  const cards=[['SORTIE 3/9','CANYON LEG','8 rings · mail drop · dust wall'],
   ['AIRCRAFT','YELLOW JENNY','N7DC · refits 6/18 fitted'],
   ['CAREER','14 MEDALS','2,140 CR · best chain ×8']];
- cards.forEach((c,i)=>{panel(300+i*240,330,210,100);
-  txt(c[0],405+i*240,360,13,'#ffd9a0','center',800);
-  txt(c[1],405+i*240,390,20,'#fff','center',900);
-  txt(c[2],405+i*240,414,13,'#cfe6ef','center',600)});
- panel(490,466,300,56,'rgba(150,70,8,.96)');
- txt('▶  FLY SORTIE 3',640,502,23,'#fff','center',900);
+ cards.forEach((c,i)=>{panel(300+i*240,308,210,100);
+  txt(c[0],405+i*240,338,13,'#ffd9a0','center',800);
+  txt(c[1],405+i*240,368,20,'#fff','center',900);
+  txt(c[2],405+i*240,392,13,'#cfe6ef','center',600)});
+ panel(490,428,300,52,'rgba(150,70,8,.96)');
+ txt('▶  FLY SORTIE 3',640,462,23,'#fff','center',900);
  txt('WASD / arrows · SHIFT throttle · SPACE drop · F flaps · G gear · C camera',
-  640,566,15,'#ffe9c4','center',700);
+  640,640,15,'#ffe9c4','center',700);
 }
 function drawDebrief(){
  drawScene();drawHUD();x.fillStyle='rgba(14,7,2,.6)';x.fillRect(0,0,W,H);
